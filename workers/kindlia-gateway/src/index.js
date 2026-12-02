@@ -20,6 +20,7 @@ const REQUEST_HEADERS = ["accept", "content-type", "authorization", "range", "if
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
 const IMAGE_CACHE_TTL = 86400;
 const DEFAULT_HEADER_TIMEOUT_MS = 10_000;
+const GATEWAY_VERSION = 2;
 
 let cachedImageHostsRaw = null;
 let cachedImageHostRules = [];
@@ -116,7 +117,7 @@ function cookies(headers) {
 export async function handle(request, env, fetchOrigin = fetch, headerTimeoutMs = DEFAULT_HEADER_TIMEOUT_MS) {
   const url = new URL(request.url);
   if (url.pathname === "/health" && request.method === "GET") {
-    return Response.json({ service: "kindlia-gateway", version: 1, authenticated: Boolean(env.GATEWAY_TOKEN) }, { headers: { "cache-control": "no-store" } });
+    return Response.json({ service: "kindlia-gateway", version: GATEWAY_VERSION, authenticated: Boolean(env.GATEWAY_TOKEN) }, { headers: { "cache-control": "no-store" } });
   }
   if (!env.GATEWAY_TOKEN) return error(503, "Set the GATEWAY_TOKEN Worker secret first");
   if (request.headers.get("x-kindlia-key") !== env.GATEWAY_TOKEN) return error(403, "Invalid gateway key");
@@ -138,7 +139,7 @@ export async function handle(request, env, fetchOrigin = fetch, headerTimeoutMs 
   }
   const slowDownload = isSlowDownload(dest);
   const identity = dest.kind === "image" || slowDownload || headers.has("range");
-  headers.set("user-agent", "Kindlia-Gateway/1");
+  headers.set("user-agent", `Kindlia-Gateway/${GATEWAY_VERSION}`);
   if (identity) headers.set("accept-encoding", "identity");
   if (dest.kind === "image" && dest.target.hostname.endsWith("pximg.net")) headers.set("referer", "https://www.pixiv.net/");
   const fetchInit = {
@@ -197,7 +198,7 @@ export async function handle(request, env, fetchOrigin = fetch, headerTimeoutMs 
     }
   }
   outgoing.set("cache-control", "no-store");
-  outgoing.set("x-kindlia-gateway", "1");
+  outgoing.set("x-kindlia-gateway", String(GATEWAY_VERSION));
   const location = response.headers.get("location");
   if (location) {
     const rewritten = rewriteLocation(location, dest.target, url, dest.kind, env);
