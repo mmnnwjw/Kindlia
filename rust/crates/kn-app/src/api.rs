@@ -375,16 +375,16 @@ impl ApiClient {
     }
     pub fn image(&self, url: &str) -> Result<Vec<u8>, String> {
         self.image_limit.wait();
-        let url = self.transport_url(url, true)?;
-        let key = format!("image:{}", crate::model::digest(&url));
+        let target = self.transport_url(url, true)?;
+        let key = format!("image:{}", crate::model::digest(&target));
         self.gets.get(key, || {
-            let health = self.server_health(&url);
+            let health = self.server_health(url);
             if let Some(wait) = health.retry_after() {
                 return Err(format!("图片连接连续失败，约 {} 秒后可重试", wait.as_secs() + 1));
             }
             let started = std::time::Instant::now();
             let result = http::download_with_headers(
-                &url,
+                &target,
                 12 * 1024 * 1024,
                 self.timeout.min(Duration::from_secs(15)),
                 stream::tls_config(self.strict_tls),

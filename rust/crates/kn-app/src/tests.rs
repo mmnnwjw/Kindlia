@@ -982,3 +982,41 @@ fn shelf_removes_local_and_manage_tabs() {
     drop(ui);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn gateway_image_failures_isolate_circuit_breaker_by_origin() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let gateway_url = format!("http://{}", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        for _ in 0..3 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let first_line = req.lines().next().unwrap_or("");
+            let response = if first_line.contains("dead%2Eexample") {
+                "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            } else {
+                "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+            };
+            stream.write_all(response.as_bytes()).unwrap();
+        }
+    });
+
+    let mut client = api::ApiClient::new("https://n.novelia.cc", 5, false).unwrap();
+    client
+        .configure_gateway(true, &gateway_url, "fixture-key-123456")
+        .unwrap();
+
+    assert!(client.image("https://dead.example/1.png").is_err());
+    assert!(client.image("https://dead.example/2.png").is_err());
+    let blocked = client.image("https://dead.example/3.png").unwrap_err();
+    assert!(
+        blocked.contains("图片连接连续失败"),
+        "expected per-origin image circuit breaker, got: {blocked}"
+    );
+    assert_eq!(client.image("https://ok.example/cover.png").unwrap(), b"ok");
+
+    server.join().unwrap();
+}

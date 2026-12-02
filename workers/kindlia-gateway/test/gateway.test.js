@@ -99,3 +99,76 @@ test("images cannot receive account credentials and redirects remain proxied", a
   assert.equal(redirect.origin, root);
   assert.equal(redirect.searchParams.get("url"), "https://i.pximg.net/b.png");
 });
+
+test("REST allows upstream compression and strips non-allowlisted headers", async () => {
+  const r = await handle(req("/main/api/novel/syosetu/id"), env, async (_, init) => {
+    assert.equal(init.headers.get("accept-encoding"), null);
+    assert.equal(init.cache, "no-store");
+    assert.equal(init.cf.cacheTtl, 0);
+    return new Response('{"ok":true}', {
+      status: 200,
+      headers: {
+        "content-type": "application/json",
+        "content-encoding": "gzip",
+        "content-length": "999",
+        "nel": '{"report_to":"cf-nel"}',
+        "report-to": "{}",
+        "x-amz-cf-id": "trace",
+        "alt-svc": 'h3=":443"',
+        "etag": '"c1"',
+      },
+    });
+  });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("content-type"), "application/json");
+  assert.equal(r.headers.get("etag"), '"c1"');
+  assert.equal(r.headers.get("content-encoding"), null);
+  assert.equal(r.headers.get("content-length"), null);
+  assert.equal(r.headers.get("nel"), null);
+  assert.equal(r.headers.get("report-to"), null);
+  assert.equal(r.headers.get("x-amz-cf-id"), null);
+  assert.equal(r.headers.get("alt-svc"), null);
+});
+
+test("images enable edge caching, enforce identity, and reject oversized responses", async () => {
+  let cancelled = false;
+  const body = new ReadableStream({
+    cancel() { cancelled = true; },
+  });
+  const ok = await handle(req("/image?url=" + encodeURIComponent("https://img1.mitemin.net/a.png")), env, async (_, init) => {
+    assert.equal(init.headers.get("accept-encoding"), "identity");
+    assert.equal(init.cache, undefined);
+    assert.deepEqual(init.cf, { cacheEverything: true, cacheTtl: 86400 });
+    return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { "content-type": "image/png", "content-length": "3" } });
+  });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("content-length"), "3");
+
+  const oversized = await handle(req("/image?url=" + encodeURIComponent("https://img1.mitemin.net/big.png")), env, async () => {
+    return new Response(body, { status: 200, headers: { "content-length": String(12 * 1024 * 1024 + 1) } });
+  });
+  assert.equal(oversized.status, 413);
+  assert.equal(cancelled, true);
+});
+
+test("header timeout aborts stalled API requests with 504, spares slow EPUB downloads, and propagates client abort", async () => {
+  const stalled = (_, init) => new Promise((_, reject) => {
+    init.signal.addEventListener("abort", () => reject(init.signal.reason || new Error("aborted")), { once: true });
+  });
+  const timedOut = await handle(req("/main/api/novel"), env, stalled, 25);
+  assert.equal(timedOut.status, 504);
+
+  const slowDownload = await handle(req("/main/api/wenku/id/file/vol.epub"), env, async (_, init) => {
+    await new Promise(resolve => setTimeout(resolve, 40));
+    assert.equal(init.signal.aborted, false);
+    assert.equal(init.headers.get("accept-encoding"), "identity");
+    return new Response("epub", { status: 200 });
+  }, 15);
+  assert.equal(slowDownload.status, 200);
+
+  const clientAbort = new AbortController();
+  const pending = handle(req("/main/files-temp/wenku/book.epub", { signal: clientAbort.signal }), env, stalled, 15);
+  clientAbort.abort(new Error("client cancelled"));
+  const cancelled = await pending;
+  assert.equal(cancelled.status, 502);
+});
