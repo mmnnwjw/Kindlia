@@ -170,11 +170,11 @@ impl LibraryPage {
             self.query.page_size = self.rows;
             let query = self.query.clone();
             let generation = self.generation;
-            crate::repository::read_on_workers(
+            crate::repository::read_cache_then_refresh(
                 cx,
                 repo,
-                refresh,
-                move |r| r.list(&query, refresh),
+                !refresh,
+                move |r, force| r.list(&query, force),
                 move |r| ListResult(generation, r),
             );
         } else {

@@ -65,13 +65,23 @@ impl BookPage {
         self.notice = "加载中…".into();
         let repo = cx.app.repo.clone();
         let key = self.key.clone();
-        crate::repository::read_on_workers(
-            cx,
-            repo,
-            refresh,
-            move |r| r.novel(&key, refresh),
-            NovelResult,
-        );
+        if key.provider_id == "epub" {
+            crate::repository::read_on_workers(
+                cx,
+                repo,
+                refresh,
+                move |r| r.novel(&key, refresh),
+                NovelResult,
+            );
+        } else {
+            crate::repository::read_cache_then_refresh(
+                cx,
+                repo,
+                !refresh,
+                move |r, force| r.novel(&key, force),
+                NovelResult,
+            );
+        }
         cx.request_redraw(RefreshHint::Ui);
     }
     fn open(&self, id: String, cx: &mut Cx<Kindlia>) -> Transition<Kindlia> {
@@ -533,11 +543,13 @@ impl Page<Kindlia> for BookPage {
                 self.loading = false;
                 match result.0 {
                     Ok(loaded) => {
-                        let key = self.key.clone();
-                        let r = detail::cover_rect(cx);
-                        crate::covers::spawn(cx, key, (r.w, r.h), move |_, image| {
-                            CoverResult(image.or_else(|_| crate::covers::fallback((r.w, r.h))))
-                        });
+                        if self.cover.is_none() {
+                            let key = self.key.clone();
+                            let r = detail::cover_rect(cx);
+                            crate::covers::spawn(cx, key, (r.w, r.h), move |_, image| {
+                                CoverResult(image.or_else(|_| crate::covers::fallback((r.w, r.h))))
+                            });
+                        }
                         self.novel = Some(loaded.value);
                         self.notice = loaded.notice.unwrap_or_default();
                     }

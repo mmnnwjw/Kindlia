@@ -47,6 +47,48 @@ pub fn read_on_workers<A, T, M>(
         }
     });
 }
+
+/// 本地缓存先快速呈现；在线模式下继续在网络队列刷新，避免列表或目录长期停留于旧缓存。
+pub fn read_cache_then_refresh<A, T, M>(
+    cx: &kn_ui::Cx<A>,
+    repo: Repository,
+    cache_first: bool,
+    read: impl Fn(&Repository, bool) -> Result<Loaded<T>, String> + Send + Sync + 'static,
+    message: impl Fn(Result<Loaded<T>, String>) -> M + Send + Sync + 'static,
+) where
+    A: kn_ui::App,
+    T: Send + 'static,
+    M: std::any::Any + Send + 'static,
+{
+    let poster = cx.page_poster();
+    let spawner = cx.spawner();
+    let read = std::sync::Arc::new(read);
+    let message = std::sync::Arc::new(message);
+    cx.spawn_local_droppable(move || {
+        if repo.offline || cache_first {
+            let mut local = repo.clone();
+            local.offline = true;
+            let mut result = read(&local, false);
+            if repo.offline {
+                poster.post(message(result));
+                return;
+            }
+            if result.is_ok() {
+                if let Ok(loaded) = &mut result {
+                    if loaded.notice.as_deref() == Some("离线缓存") {
+                        loaded.notice = None;
+                    }
+                }
+                poster.post(message(result));
+            }
+        }
+        if let Some(spawner) = spawner {
+            let read = read.clone();
+            let message = message.clone();
+            spawner.spawn_on(kn_ui::Lane::Net, true, move || message(read(&repo, true)));
+        }
+    });
+}
 #[derive(Clone)]
 pub struct Repository {
     pub api: ApiClient,

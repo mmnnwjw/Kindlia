@@ -1020,3 +1020,218 @@ fn gateway_image_failures_isolate_circuit_breaker_by_origin() {
 
     server.join().unwrap();
 }
+
+#[test]
+#[cfg(windows)]
+fn discover_shows_cache_then_refreshes_from_network() {
+    use std::{
+        io::{Read, Write},
+        sync::mpsc,
+        time::Duration,
+    };
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let (arrived2_tx, arrived2_rx) = mpsc::channel();
+    let (release2_tx, release2_rx) = mpsc::channel();
+    let make_page = |title: &str| {
+        serde_json::json!({
+            "items": [{
+                "providerId": "syosetu",
+                "novelId": "n1",
+                "titleJp": title,
+                "titleZh": title,
+                "authors": ["作者甲"],
+                "type": "连载中",
+                "attentions": [],
+                "keywords": [],
+                "total": 10,
+                "jp": 10,
+                "baidu": 0,
+                "youdao": 10,
+                "gpt": 0,
+                "sakura": 0
+            }],
+            "pageNumber": 1
+        })
+        .to_string()
+    };
+    let server = std::thread::spawn(move || {
+        for idx in 0..2 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf);
+            if idx == 1 {
+                arrived2_tx.send(()).unwrap();
+                let _ = release2_rx.recv_timeout(Duration::from_secs(5));
+            }
+            let body = make_page(if idx == 0 { "旧缓存书名" } else { "最新线上书名" });
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+        }
+    });
+
+    let (root, mut ui) = modal_test_ui();
+    ui.app().repo.api = api::ApiClient::new(&base, 5, false).unwrap();
+    ui.app().repo.offline = false;
+
+    // 首次进入发现页：写入列表缓存。
+    ui.push(Box::new(pages::library::LibraryPage::discover()));
+    ui.settle(Duration::from_millis(400));
+    let _ = ui.frame();
+
+    // 模拟重启或超过 2 秒请求合并窗口后再次进入发现页：应先显示磁盘缓存，并在后台主动请求刷新。
+    ui.app().repo.api = api::ApiClient::new(&base, 5, false).unwrap();
+    ui.push(Box::new(pages::library::LibraryPage::discover()));
+    arrived2_rx
+        .recv_timeout(Duration::from_secs(3))
+        .expect("Discover tab stayed on cache without refreshing from network");
+    ui.settle(Duration::from_millis(100));
+    let _ = ui.frame();
+    let _ = release2_tx.send(());
+    ui.settle(Duration::from_millis(400));
+    let _ = ui.frame();
+
+    let lists_dir = ui
+        .app()
+        .repo
+        .store
+        .cache_path("lists", &"probe")
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let cached_contents: String = std::fs::read_dir(&lists_dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter_map(|e| std::fs::read_to_string(e.path()).ok())
+        .collect();
+    assert!(
+        cached_contents.contains("最新线上书名"),
+        "expected Discover cache to be updated, got: {cached_contents}"
+    );
+
+    drop(ui);
+    server.join().unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[cfg(windows)]
+fn book_detail_refreshes_cached_web_novel_from_network() {
+    use std::{
+        io::{Read, Write},
+        time::Duration,
+    };
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut buf = [0u8; 4096];
+        let _ = stream.read(&mut buf);
+        let body = serde_json::json!({
+            "wenkuId": null,
+            "titleJp": "Novel",
+            "titleZh": "小说",
+            "authors": [{"name": "作者甲", "link": null}],
+            "type": "连载中",
+            "attentions": [],
+            "keywords": [],
+            "totalCharacters": 2000,
+            "introductionJp": "Intro",
+            "introductionZh": "简介",
+            "glossary": {},
+            "toc": [
+                {"titleJp": "旧章节", "titleZh": "旧章节", "chapterId": "1", "createAt": 1},
+                {"titleJp": "新章节", "titleZh": "新章节", "chapterId": "2", "createAt": 2}
+            ],
+            "visited": 1,
+            "syncAt": 0,
+            "favored": null,
+            "lastReadChapterId": null,
+            "jp": 2,
+            "baidu": 0,
+            "youdao": 2,
+            "gpt": 0,
+            "sakura": 0
+        })
+        .to_string();
+        let _ = write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body.len(),
+            body
+        );
+    });
+
+    let (root, mut ui) = modal_test_ui();
+    ui.app().repo.api = api::ApiClient::new(&base, 5, false).unwrap();
+    ui.app().repo.offline = false;
+
+    let key = model::NovelKey {
+        provider_id: "syosetu".into(),
+        novel_id: "n9999".into(),
+    };
+    let stale: model::Novel = serde_json::from_value(serde_json::json!({
+        "wenkuId": null,
+        "titleJp": "Novel",
+        "titleZh": "小说",
+        "authors": [{"name": "作者甲", "link": null}],
+        "type": "连载中",
+        "attentions": [],
+        "keywords": [],
+        "totalCharacters": 1000,
+        "introductionJp": "Intro",
+        "introductionZh": "简介",
+        "glossary": {},
+        "toc": [{"titleJp": "旧章节", "titleZh": "旧章节", "chapterId": "1", "createAt": 1}],
+        "visited": 1,
+        "syncAt": 0,
+        "favored": null,
+        "lastReadChapterId": null,
+        "jp": 1,
+        "baidu": 0,
+        "youdao": 1,
+        "gpt": 0,
+        "sakura": 0
+    }))
+    .unwrap();
+    ui.app()
+        .repo
+        .store
+        .write_cache("novels", &key, &stale)
+        .unwrap();
+
+    ui.push(Box::new(pages::book::BookPage::new(key.clone())));
+    ui.settle(Duration::from_millis(500));
+    let _ = ui.frame();
+
+    let updated: model::Novel = ui
+        .app()
+        .repo
+        .store
+        .read_cache("novels", &key)
+        .expect("cached novel missing");
+    assert_eq!(updated.toc.len(), 2);
+    assert_eq!(updated.toc[1].chapter_id.as_deref(), Some("2"));
+
+    drop(ui);
+    server.join().unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn update_notes_keeps_gateway_upgrade_notice() {
+    let body = r#"## 变更（自建反代必看）
+
+- 【自建反代必看】配套 Cloudflare Worker 反代网关已更新至 v3，请务必重新复制仓库最新 workers/kindlia-gateway/src/index.js 覆盖部署，并访问 /health 确认显示 "version":3（旧 v2 脚本存在 502 异常，切勿继续使用）。
+- 配套网关 v3 无需改动 GATEWAY_TOKEN 与 IMAGE_HOSTS，且与新旧版 Kindlia 客户端双向完全兼容，可独立升级。
+"#;
+    let lines = update_notes::plain_notes(body);
+    assert_eq!(lines[0], ("变更（自建反代必看）".into(), true));
+    let joined: String = lines.iter().map(|(s, _)| s.as_str()).collect();
+    assert!(joined.contains("v3"), "missing v3 notice: {joined}");
+    assert!(joined.contains("/health"), "missing /health check: {joined}");
+}
