@@ -20,7 +20,7 @@ const REQUEST_HEADERS = ["accept", "content-type", "authorization", "range", "if
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
 const IMAGE_CACHE_TTL = 86400;
 const DEFAULT_HEADER_TIMEOUT_MS = 10_000;
-const GATEWAY_VERSION = 2;
+const GATEWAY_VERSION = 3;
 
 let cachedImageHostsRaw = null;
 let cachedImageHostRules = [];
@@ -147,9 +147,9 @@ export async function handle(request, env, fetchOrigin = fetch, headerTimeoutMs 
     headers,
     body: READ.has(request.method) ? undefined : request.body,
     redirect: "manual", // 由重写后的 Location 让客户端继续；避免请求绕过反代或凭证外泄。
-    ...(dest.kind === "image"
-      ? { cf: { cacheEverything: true, cacheTtl: IMAGE_CACHE_TTL } }
-      : { cache: "no-store", cf: { cacheTtl: 0, cacheEverything: false } }),
+    cf: dest.kind === "image"
+      ? { cacheEverything: true, cacheTtl: IMAGE_CACHE_TTL }
+      : { cacheTtl: 0, cacheEverything: false },
   };
   let response;
   let timedOut = false;

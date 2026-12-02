@@ -302,7 +302,7 @@ https://kindlia-gateway.your-domain.dpdns.org/health
 如果一切正常，页面将立即返回如下 JSON 格式的健康状态：
 
 ```json
-{"service":"kindlia-gateway","version":2,"authenticated":true}
+{"service":"kindlia-gateway","version":3,"authenticated":true}
 ```
 
 > **返回结果诊断说明**：

@@ -12,10 +12,10 @@ test("missing secret and wrong key fail closed without fetching upstream", async
   assert.equal((await handle(new Request(root + "/main/api/novel"), env, noFetch)).status, 403);
   const unauthHealth = await handle(new Request(root + "/health"), {}, noFetch);
   assert.equal(unauthHealth.status, 200);
-  assert.deepEqual(await unauthHealth.json(), { service: "kindlia-gateway", version: 2, authenticated: false });
+  assert.deepEqual(await unauthHealth.json(), { service: "kindlia-gateway", version: 3, authenticated: false });
   const authHealth = await handle(new Request(root + "/health"), env, noFetch);
   assert.equal(authHealth.status, 200);
-  assert.deepEqual(await authHealth.json(), { service: "kindlia-gateway", version: 2, authenticated: true });
+  assert.deepEqual(await authHealth.json(), { service: "kindlia-gateway", version: 3, authenticated: true });
 });
 
 test("only reader routes and known image hosts are accepted", async () => {
@@ -38,13 +38,13 @@ test("REST keeps bearer auth and repeated queries; gateway key never reaches ori
     assert.equal(init.headers.get("x-kindlia-key"), null);
     assert.equal(init.headers.get("cookie"), null);
     assert.equal(init.headers.get("x-forwarded-for"), null);
-    assert.equal(init.headers.get("user-agent"), "Kindlia-Gateway/2");
+    assert.equal(init.headers.get("user-agent"), "Kindlia-Gateway/3");
     assert.equal(init.redirect, "manual");
     assert.equal(init.cf.cacheTtl, 0);
     return Response.json({ items: [] });
   });
   assert.equal(r.headers.get("cache-control"), "no-store");
-  assert.equal(r.headers.get("x-kindlia-gateway"), "2");
+  assert.equal(r.headers.get("x-kindlia-gateway"), "3");
   assert.deepEqual(await r.json(), { items: [] });
 });
 
@@ -110,8 +110,9 @@ test("images cannot receive account credentials and redirects remain proxied", a
 test("REST allows upstream compression and strips non-allowlisted headers", async () => {
   const r = await handle(req("/main/api/novel/syosetu/id"), env, async (_, init) => {
     assert.equal(init.headers.get("accept-encoding"), null);
-    assert.equal(init.cache, "no-store");
+    assert.equal(init.cache, undefined);
     assert.equal(init.cf.cacheTtl, 0);
+    assert.equal(init.cf.cacheEverything, false);
     return new Response('{"ok":true}', {
       status: 200,
       headers: {
