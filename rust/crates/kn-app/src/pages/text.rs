@@ -27,7 +27,7 @@ impl Page<Kindlia> for TextPage {
     }
     fn wants_backdrop(&self) -> kn_ui::Backdrop {
         if self.backdrop.is_none() {
-            kn_ui::Backdrop::Below
+            kn_ui::Backdrop::CleanFrame
         } else {
             kn_ui::Backdrop::None
         }
@@ -51,7 +51,11 @@ impl Page<Kindlia> for TextPage {
             .no_feedback();
         let m = cx.app.metrics;
         let w = cx.width * 4 / 5;
-        let max_body = cx.height.saturating_sub(6 * m.margin + 3 * m.touch);
+        let title_h = m.touch;
+        let body_top = title_h + (m.margin / 3).max(8);
+        let max_body = cx
+            .height
+            .saturating_sub(6 * m.margin + 2 * m.touch + body_top);
         if self.pages.is_empty() {
             let blocks: Vec<_> = self
                 .text
@@ -69,6 +73,7 @@ impl Page<Kindlia> for TextPage {
                     width: (w - 2 * m.margin) as i64,
                     height: max_body as i64,
                     font_size: m.body as u32,
+                    line_spacing: 1.38,
                     margin: 0,
                     first_line_indent: false,
                     ..Default::default()
@@ -91,13 +96,16 @@ impl Page<Kindlia> for TextPage {
             .max()
             .unwrap_or(m.touch)
             .min(max_body);
-        let h = 2 * m.margin + 2 * m.touch + body;
+        let h = 2 * m.margin + body_top + m.touch + body;
         let r = kn_render::Rect::new(
             ((cx.width - w) / 2) as i32,
             ((cx.height - h) / 2) as i32,
             w,
             h,
         );
+        cx.hits
+            .add(kn_ui::HitId(u32::MAX - 3), r)
+            .no_feedback();
         f.rounded_rect(
             r,
             m.radius,
@@ -108,9 +116,18 @@ impl Page<Kindlia> for TextPage {
         label(
             cx,
             f,
-            kn_render::Rect::new(r.x, r.y + m.margin as i32, w, m.touch),
+            kn_render::Rect::new(r.x, r.y + m.margin as i32, w, title_h),
             &self.title,
             false,
+        );
+        f.fill_rect(
+            kn_render::Rect::new(
+                r.x + m.margin as i32,
+                r.y + m.margin as i32 + title_h as i32,
+                w - 2 * m.margin,
+                1,
+            ),
+            cx.theme.mid,
         );
         if let Some(page) = self.pages.get(self.index) {
             for i in page {
@@ -118,18 +135,23 @@ impl Page<Kindlia> for TextPage {
                     text, x, y, size, ..
                 } = i
                 {
-                    let mut ink = kn_ui::widgets::Ink {
-                        fonts: cx.fonts,
-                        glyphs: cx.glyphs,
-                        chain: &cx.app.ui_fonts,
+                    let style = kn_render::TextStyle {
+                        fonts: &cx.app.ui_fonts,
+                        size_px: *size as f32,
                     };
-                    ink.text(
+                    let ascent = cx.fonts.line_metrics(&style).ascent;
+                    cx.glyphs.draw_text_synth(
+                        cx.fonts,
                         f,
-                        *x as i32 + r.x + m.margin as i32,
-                        *y as i32 + r.y + m.margin as i32 + m.touch as i32,
+                        (*x as i32 + r.x + m.margin as i32) as f32,
+                        (*y as i32 + r.y + m.margin as i32 + body_top as i32) as f32 + ascent,
                         text,
-                        *size as f32,
+                        &style,
                         cx.theme.foreground,
+                        kn_render::Synth {
+                            weight: cx.app.config.font_weight,
+                            ..Default::default()
+                        },
                     );
                 }
             }
@@ -179,10 +201,13 @@ impl Page<Kindlia> for TextPage {
             return Transition::None;
         }
         match page_hit(cx, e) {
-            Some(1) => return Transition::Back,
+            Some(1) | Some(u32::MAX) => {
+                cx.request_redraw(RefreshHint::Clean);
+                return Transition::Back;
+            }
             Some(2) => self.index = self.index.saturating_sub(1),
             Some(3) if self.index + 1 < self.pages.len() => self.index += 1,
-            _ => {}
+            _ => return Transition::None,
         }
         cx.request_redraw(RefreshHint::Ui);
         Transition::None

@@ -324,18 +324,26 @@ impl ApiClient {
         .map(|_| ())
     }
     pub fn download(&self, path: &str) -> Result<Vec<u8>, String> {
+        self.download_with_progress(path, &mut |_, _| true)
+    }
+    pub fn download_with_progress(
+        &self,
+        path: &str,
+        progress: &mut dyn FnMut(usize, Option<usize>) -> bool,
+    ) -> Result<Vec<u8>, String> {
         let url = if path.starts_with("https://") || path.starts_with("http://") {
             path.to_owned()
         } else {
             format!("{}{}", self.base, path)
         };
         let url = self.transport_url(&url, false)?;
-        http::download_resumable_headers(
+        http::download_resumable_headers_with_progress(
             &url,
             64 * 1024 * 1024,
             Duration::from_secs(120),
             stream::tls_config(self.strict_tls),
             &self.gateway_headers(),
+            progress,
         )
         .map_err(|e| e.to_string())
     }

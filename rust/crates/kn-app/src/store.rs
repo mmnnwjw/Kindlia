@@ -91,6 +91,7 @@ pub struct Config {
     pub strict_tls: bool,
     pub offline: bool,
     pub font_size: u32,
+    pub font_weight: i8,
     pub line_spacing: f64,
     pub margin: u32,
     pub reading_mode: ReadingMode,
@@ -115,6 +116,8 @@ pub struct Config {
     pub original_gray: u8,
     pub ui_refresh_mode: String,
     pub page_flash: bool,
+    #[serde(default)]
+    pub image_page_flash: bool,
     pub landscape_side: String,
     pub sleep_cover: bool,
     pub operation_tips: bool,
@@ -138,6 +141,7 @@ impl Default for Config {
             strict_tls: true,
             offline: false,
             font_size: 48,
+            font_weight: 0,
             line_spacing: 1.4,
             margin: 34,
             reading_mode: ReadingMode::Auto,
@@ -161,6 +165,7 @@ impl Default for Config {
             original_gray: 80,
             ui_refresh_mode: "smooth".into(),
             page_flash: false,
+            image_page_flash: false,
             landscape_side: "left".into(),
             sleep_cover: false,
             operation_tips: true,
@@ -199,6 +204,7 @@ impl Config {
         }
         config.api_base_url = normalize_base(&config.api_base_url)?;
         config.font_size = config.font_size.clamp(24, 96);
+        config.font_weight = config.font_weight.clamp(-4, 4);
         config.line_spacing = config.line_spacing.clamp(1.0, 2.0);
         config.paragraph_spacing = config.paragraph_spacing.clamp(0.0, 2.0);
         config.margin = config.margin.clamp(8, 120);
@@ -558,6 +564,28 @@ impl Store {
         *self.cached_shelf.lock().unwrap_or_else(|e| e.into_inner()) = Some(entries);
         Ok(())
     }
+    pub fn remove_shelf_entry(&self, key: &NovelKey) -> Result<(), String> {
+        let _lock = self.gate.lock().unwrap_or_else(|e| e.into_inner());
+        self.pending_progress
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(key);
+        self.pending_chapters
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|(k, _), _| k != key);
+        let mut entries = self.disk_shelf()?;
+        entries.retain(|e| &e.key != key);
+        atomic_write(
+            &self.shelf_path(),
+            &serde_json::to_vec_pretty(&entries).map_err(|e| e.to_string())?,
+            true,
+        )
+        .map_err(|e| e.to_string())?;
+        *self.cached_shelf.lock().unwrap_or_else(|e| e.into_inner()) = Some(entries);
+        let _ = fs::remove_file(self.data_path(&format!("bookmarks-{}.json", digest(key))));
+        Ok(())
+    }
     pub fn chapter_progress(&self, key: &NovelKey, chapter: &str) -> Option<Progress> {
         if let Some(p) = self
             .pending_chapters
@@ -616,5 +644,27 @@ impl Store {
             .into_iter()
             .find(|e| &e.key == key)?
             .progress
+    }
+    pub fn search_history(&self) -> Vec<String> {
+        std::fs::read(self.data_path("search-history.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+    pub fn push_search_history(&self, query: &str) {
+        let q = query.trim();
+        if q.is_empty() {
+            return;
+        }
+        let mut items = self.search_history();
+        items.retain(|s| s != q);
+        items.insert(0, q.to_owned());
+        items.truncate(10);
+        if let Ok(bytes) = serde_json::to_vec_pretty(&items) {
+            let _ = atomic_write(&self.data_path("search-history.json"), &bytes, true);
+        }
+    }
+    pub fn clear_search_history(&self) {
+        let _ = fs::remove_file(self.data_path("search-history.json"));
     }
 }

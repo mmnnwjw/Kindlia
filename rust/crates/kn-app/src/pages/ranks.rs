@@ -4,19 +4,20 @@ use kn_platform::InputEvent;
 use kn_render::{Bitmap, Rect};
 use kn_ui::{Cx, Page, PageId, Transition};
 pub struct RankCategories;
-const CATEGORIES: [(&str, &str, usize); 4] = [
-    ("成为小说家：流派", "syosetu", 1),
-    ("成为小说家：综合", "syosetu", 0),
-    ("成为小说家：异世界转移/转生", "syosetu", 2),
-    ("Kakuyomu：流派", "kakuyomu", 0),
+const CATEGORIES: [(&str, &str, &str, usize); 4] = [
+    ("成为小说家：流派", "按题材与流派浏览 Syosetu 榜单", "syosetu", 1),
+    ("成为小说家：综合", "全站日榜 / 周榜 / 月榜 / 累计", "syosetu", 0),
+    ("成为小说家：异世界转移/转生", "异世界转移与转生专属排行", "syosetu", 2),
+    ("Kakuyomu：流派", "Kakuyomu 综合与流派热门排行", "kakuyomu", 0),
 ];
 impl Page<Kindlia> for RankCategories {
     fn id(&self) -> PageId {
         PageId(13)
     }
     fn render(&mut self, cx: &mut Cx<Kindlia>, f: &mut Bitmap) {
-        search_header(cx, f, "发现", false, 20);
+        header(cx, f, "发现", false);
         let m = cx.app.metrics;
+        let seg_y = m.header_h() + m.section_gap();
         let mut ink = kn_ui::widgets::Ink {
             fonts: cx.fonts,
             glyphs: cx.glyphs,
@@ -30,7 +31,7 @@ impl Page<Kindlia> for RankCategories {
             &m,
             Rect::new(
                 m.margin as i32,
-                m.header_h() as i32,
+                seg_y as i32,
                 cx.width - 2 * m.margin,
                 m.touch,
             ),
@@ -38,19 +39,19 @@ impl Page<Kindlia> for RankCategories {
             2,
             50,
         );
-        let m = cx.app.metrics;
-        for (i, (name, _, _)) in CATEGORIES.iter().enumerate() {
+        let list_top = seg_y + m.touch + m.section_gap();
+        for (i, (name, sub, _, _)) in CATEGORIES.iter().enumerate() {
             row(
                 cx,
                 f,
                 Rect::new(
                     0,
-                    (m.header_h() + m.touch + i as u32 * m.row_h()) as i32,
+                    (list_top + i as u32 * m.row_h()) as i32,
                     cx.width,
                     m.row_h(),
                 ),
                 name,
-                "",
+                sub,
                 ">",
                 Some(100 + i as u32),
             );
@@ -66,7 +67,6 @@ impl Page<Kindlia> for RankCategories {
             return t;
         }
         match hit(cx, e) {
-            Some(20) => Transition::Push(Box::new(library::LibraryPage::search(String::new()))),
             Some(50) => Transition::Root(Box::new(library::LibraryPage::discover())),
             Some(51) => Transition::Root(Box::new(cloud::CloudPage::root(cloud::Mode::Wenku(
                 String::new(),
@@ -74,7 +74,7 @@ impl Page<Kindlia> for RankCategories {
             )))),
             Some(52) => Transition::None,
             Some(id) if (100..104).contains(&id) => {
-                let (_, p, k) = CATEGORIES[(id - 100) as usize];
+                let (_, _, p, k) = CATEGORIES[(id - 100) as usize];
                 Transition::Push(Box::new(cloud::CloudPage::rank(p, k)))
             }
             _ => Transition::None,

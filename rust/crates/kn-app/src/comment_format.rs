@@ -339,7 +339,8 @@ pub fn draw(
             (size * 1.45).ceil() as u32,
         );
         if run.style.code {
-            frame.fill_rect(rect, 220);
+            let code_bg = ((background as i32 * 5 + color as i32) / 6).clamp(0, 255) as u8;
+            frame.fill_rect(rect, code_bg);
         }
         let style = TextStyle {
             fonts: ink.chain,
@@ -369,6 +370,7 @@ pub fn draw(
                 Synth {
                     bold: run.style.bold,
                     italic: run.style.italic,
+                    ..Synth::default()
                 },
             );
         }

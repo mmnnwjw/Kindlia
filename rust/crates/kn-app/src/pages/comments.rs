@@ -187,8 +187,9 @@ impl Page<Kindlia> for Thread {
         header(cx, f, "评论与回复", true);
         let m = cx.app.metrics;
         if self.editing.is_some() {
-            button(cx,f,Rect::new(m.margin as i32,(m.header_h()+m.margin/2) as i32,(cx.width-3*m.margin)/2,m.touch),"格式说明",90,true);
-            button(cx,f,Rect::new(((cx.width+m.margin)/2) as i32,(m.header_h()+m.margin/2) as i32,(cx.width-3*m.margin)/2,m.touch),"预览草稿",91,true);
+            let btn_y = (m.header_h() + m.section_gap()) as i32;
+            button(cx,f,Rect::new(m.margin as i32,btn_y,(cx.width-3*m.margin)/2,m.touch),"格式说明",90,true);
+            button(cx,f,Rect::new(((cx.width+m.margin)/2) as i32,btn_y,(cx.width-3*m.margin)/2,m.touch),"预览草稿",91,true);
             let h = TextEditor::height(&m);
             let mut ink = Ink {
                 fonts: cx.fonts,

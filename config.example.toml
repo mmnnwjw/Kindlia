@@ -5,6 +5,7 @@ timeout_secs = 30
 strict_tls = true
 offline = false
 font_size = 48
+font_weight = 0 # -4..4，0 为原始粗细
 line_spacing = 1.4
 # 按基础行高增加段后留白；0 为不额外增加，EPUB 自带外边距仍保留。
 paragraph_spacing = 0.1
@@ -36,6 +37,7 @@ gateway_key = "" # 与 Worker secret GATEWAY_TOKEN 一致，勿分享
 # 与 KinNovel 对齐的显示与阅读项
 ui_refresh_mode = "smooth" # smooth 流畅 / classic 经典
 page_flash = false # 每次翻页全屏刷新，重启生效
+image_page_flash = false # 载入含插图页时全刷，默认关闭
 landscape_side = "left" # left / right
 sleep_cover = false # 休眠显示当前书封面，重启生效
 operation_tips = true

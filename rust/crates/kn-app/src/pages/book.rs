@@ -30,6 +30,7 @@ pub struct BookPage {
     refresh_favorite: bool,
     current_chapter: Option<String>,
     located: bool,
+    toc_reversed: bool,
 }
 impl BookPage {
     pub fn new(key: NovelKey) -> Self {
@@ -50,6 +51,7 @@ impl BookPage {
             refresh_favorite: false,
             current_chapter: None,
             located: false,
+            toc_reversed: false,
         }
     }
     pub fn catalog(key: NovelKey, novel: Option<Novel>) -> Self {
@@ -240,6 +242,17 @@ impl Page<Kindlia> for BookPage {
             }
             return;
         }
+        let bm_count = cx.app.repo.store.bookmarks(&self.key).len();
+        let bm_tab = if bm_count > 0 {
+            format!("书签 ({bm_count})")
+        } else {
+            "书签".into()
+        };
+        let sort_w = ((m.touch * 2) as f32 * 0.9).round() as u32;
+        let gap = m.margin / 3;
+        let sec_gap = m.section_gap();
+        let seg_y = top + sec_gap;
+        let seg_w = w - 2 * m.margin - sort_w - gap;
         let mut ink = Ink {
             fonts: cx.fonts,
             glyphs: cx.glyphs,
@@ -251,50 +264,83 @@ impl Page<Kindlia> for BookPage {
             cx.hits,
             &cx.theme,
             &m,
-            Rect::new(m.margin as i32, top as i32, w - 2 * m.margin, m.touch),
-            &["目录", "书签"],
+            Rect::new(m.margin as i32, seg_y as i32, seg_w, m.touch),
+            &["目录", bm_tab.as_str()],
             0,
             70,
         );
-        let start = top + m.touch;
+        button(
+            cx,
+            frame,
+            Rect::new((m.margin + seg_w + gap) as i32, seg_y as i32, sort_w, m.touch),
+            if self.toc_reversed {
+                "正序 ⇅"
+            } else {
+                "倒序 ⇅"
+            },
+            72,
+            true,
+        );
+        let start = seg_y + m.touch + sec_gap;
         if let Some(novel) = &self.novel {
             if self.catalog {
                 self.rows =
                     (cx.height.saturating_sub(start + m.pager_h()) / m.row_h()).max(1) as usize;
-                let pages = novel.toc.len().div_ceil(self.rows).max(1);
+                let total = novel.toc.len();
+                let pages = total.div_ceil(self.rows).max(1);
                 if !self.located {
                     self.located = true;
-                    if let Some(i) = novel.toc.iter().position(|c| {
+                    if let Some(raw_i) = novel.toc.iter().position(|c| {
                         c.chapter_id.is_some() && c.chapter_id == self.current_chapter
                     }) {
-                        self.page = i / self.rows;
+                        let eff_i = if self.toc_reversed {
+                            total.saturating_sub(1 + raw_i)
+                        } else {
+                            raw_i
+                        };
+                        self.page = eff_i / self.rows;
                     }
                 }
                 self.page = self.page.min(pages - 1);
-                for (i, item) in novel
-                    .toc
-                    .iter()
-                    .skip(self.page * self.rows)
-                    .take(self.rows)
-                    .enumerate()
-                {
-                    row(
-                        cx,
-                        frame,
-                        Rect::new(0, (start + m.row_h() * i as u32) as i32, w, m.row_h()),
-                        item.title(),
-                        &if item.chapter_id.is_some() {
-                            crate::formatting::date(item.create_at)
-                        } else {
-                            "分卷".into()
-                        },
-                        if item.chapter_id.is_some() && item.chapter_id == self.current_chapter {
-                            "当前"
-                        } else {
-                            ""
-                        },
-                        item.chapter_id.as_ref().map(|_| 200 + i as u32),
-                    );
+                let visible: Vec<_> = if self.toc_reversed {
+                    novel
+                        .toc
+                        .iter()
+                        .rev()
+                        .skip(self.page * self.rows)
+                        .take(self.rows)
+                        .collect()
+                } else {
+                    novel
+                        .toc
+                        .iter()
+                        .skip(self.page * self.rows)
+                        .take(self.rows)
+                        .collect()
+                };
+                for (i, item) in visible.into_iter().enumerate() {
+                    let area = Rect::new(0, (start + m.row_h() * i as u32) as i32, w, m.row_h());
+                    if item.chapter_id.is_none() {
+                        let pill = Rect::new(
+                            m.margin as i32 / 2,
+                            area.y + 6,
+                            w - m.margin,
+                            area.h.saturating_sub(12),
+                        );
+                        frame.rounded_rect(pill, m.radius / 2, Some(cx.theme.light), None, 0);
+                        row(cx, frame, area, item.title(), "分卷", "", None);
+                    } else {
+                        let current = item.chapter_id == self.current_chapter;
+                        row(
+                            cx,
+                            frame,
+                            area,
+                            item.title(),
+                            &crate::formatting::date(item.create_at),
+                            if current { "● 当前" } else { ">" },
+                            Some(200 + i as u32),
+                        );
+                    }
                 }
                 pager(cx, frame, self.page, pages, 0);
             }
@@ -404,6 +450,11 @@ impl Page<Kindlia> for BookPage {
                 return Transition::Push(Box::new(bookmarks::BookmarksPage::catalog(
                     self.key.clone(),
                 )))
+            }
+            Some(72) => {
+                self.toc_reversed = !self.toc_reversed;
+                self.page = 0;
+                cx.request_redraw(RefreshHint::Ui);
             }
             Some(13) => self.load(cx, true),
             Some(19) => {
@@ -516,11 +567,13 @@ impl Page<Kindlia> for BookPage {
             }
             Some(id) if id >= 200 => {
                 if let Some(novel) = &self.novel {
-                    if let Some(id) = novel
-                        .toc
-                        .get(self.page * self.rows + (id - 200) as usize)
-                        .and_then(|i| i.chapter_id.clone())
-                    {
+                    let eff = self.page * self.rows + (id - 200) as usize;
+                    let real = if self.toc_reversed {
+                        novel.toc.len().saturating_sub(1 + eff)
+                    } else {
+                        eff
+                    };
+                    if let Some(id) = novel.toc.get(real).and_then(|i| i.chapter_id.clone()) {
                         return self.open(id, cx);
                     }
                 }

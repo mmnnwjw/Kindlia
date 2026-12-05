@@ -1235,3 +1235,607 @@ fn update_notes_keeps_gateway_upgrade_notice() {
     assert!(joined.contains("v3"), "missing v3 notice: {joined}");
     assert!(joined.contains("/health"), "missing /health check: {joined}");
 }
+
+#[test]
+#[cfg(windows)]
+fn shelf_defaults_to_all_books_and_supports_folder_switcher_and_creation() {
+    use std::{
+        io::{Read, Write},
+        time::Duration,
+    };
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        for _ in 0..2 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let body = if req.contains("GET /api/user/favored ") {
+                serde_json::json!({
+                    "favoredWeb": [{"id": "default", "title": "默认收藏夹"}],
+                    "favoredWenku": []
+                })
+                .to_string()
+            } else {
+                serde_json::json!({
+                    "pageNumber": 1,
+                    "items": [{
+                        "providerId": "syosetu",
+                        "novelId": "n777",
+                        "titleJp": "Test Shelf Book",
+                        "titleZh": "书架直达测试小说",
+                        "type": "连载中",
+                        "total": 10,
+                        "jp": 10,
+                        "baidu": 0,
+                        "youdao": 0,
+                        "gpt": 0,
+                        "sakura": 10
+                    }]
+                })
+                .to_string()
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+        }
+    });
+
+    let (root, mut ui) = modal_test_ui();
+    ui.app().repo.api = api::ApiClient::new(&base, 5, false).unwrap();
+    {
+        let mut s = ui.app().repo.api.session.lock().unwrap();
+        s.username = "u".into();
+        s.token = "tok".into();
+    }
+    ui.app().repo.offline = false;
+    ui.push(Box::new(pages::library::LibraryPage::shelf()));
+    ui.settle(Duration::from_millis(500));
+    let _ = ui.frame();
+
+    assert!(ui.hits().rect_of(kn_ui::HitId(65)).is_some(), "folder switcher missing");
+    assert!(ui.hits().rect_of(kn_ui::HitId(66)).is_some(), "sort switcher missing");
+    assert!(ui.hits().rect_of(kn_ui::HitId(67)).is_some(), "folder manage button missing");
+    assert!(ui.hits().rect_of(kn_ui::HitId(200)).is_some(), "direct book row missing");
+    assert!(ui.hits().rect_of(kn_ui::HitId(23)).is_none(), "removed local tab appeared");
+    assert!(ui.hits().rect_of(kn_ui::HitId(62)).is_none(), "removed manage tab appeared");
+
+    let manage = ui.hits().rect_of(kn_ui::HitId(67)).unwrap();
+    tap_ui(&mut ui, manage.x + manage.w as i32 / 2, manage.y + manage.h as i32 / 2);
+    let _ = ui.frame();
+    let create_opt = ui.hits().rect_of(kn_ui::HitId(710_000)).unwrap();
+    tap_ui(&mut ui, create_opt.x + create_opt.w as i32 / 2, create_opt.y + create_opt.h as i32 / 2);
+    let _ = ui.frame();
+    assert!(ui.hits().rect_of(kn_ui::HitId(1000)).is_some(), "folder create editor did not open");
+
+    drop(ui);
+    server.join().unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[cfg(windows)]
+fn search_page_shows_persistent_bar_history_and_tap_outside_dismisses_keyboard() {
+    let (root, mut ui) = modal_test_ui();
+    ui.app().repo.store.push_search_history("异世界");
+    ui.push(Box::new(pages::library::LibraryPage::search(String::new())));
+    let _ = ui.frame();
+    let bar = ui.hits().rect_of(kn_ui::HitId(20)).expect("persistent search bar missing");
+    // Open editor + search history by tapping search bar.
+    tap_ui(&mut ui, bar.x + bar.w as i32 / 2, bar.y + bar.h as i32 / 2);
+    let _ = ui.frame();
+    assert!(ui.hits().rect_of(kn_ui::HitId(400)).is_some(), "search history chip missing");
+    // Tapping empty space above the keyboard dismisses editing while restoring the persistent search bar.
+    tap_ui(&mut ui, 550, 280);
+    let _ = ui.frame();
+    assert!(ui.hits().rect_of(kn_ui::HitId(20)).is_some(), "persistent search bar missing after dismiss");
+
+    ui.push(Box::new(pages::library::LibraryPage::search("史莱姆".into())));
+    let _ = ui.frame();
+    assert!(ui.hits().rect_of(kn_ui::HitId(20)).is_some(), "search bar missing with query");
+    let clear = ui.hits().rect_of(kn_ui::HitId(29)).expect("search clear button missing");
+    tap_ui(&mut ui, clear.x + clear.w as i32 / 2, clear.y + clear.h as i32 / 2);
+    let _ = ui.frame();
+    assert!(ui.hits().rect_of(kn_ui::HitId(29)).is_none(), "clear button remained after clearing");
+
+    drop(ui);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[cfg(windows)]
+fn reader_menu_exposes_quick_translation_and_bilingual_controls() {
+    let (root, mut ui) = modal_test_ui();
+    let key = model::NovelKey {
+        provider_id: "syosetu".into(),
+        novel_id: "n888".into(),
+    };
+    let novel: model::Novel = serde_json::from_value(serde_json::json!({
+        "wenkuId": null,
+        "titleJp": "Reader Test",
+        "titleZh": "阅读菜单测试",
+        "authors": [{"name": "作者", "link": null}],
+        "type": "连载中",
+        "attentions": [],
+        "keywords": [],
+        "totalCharacters": 100,
+        "introductionJp": "Intro",
+        "introductionZh": "简介",
+        "glossary": {},
+        "toc": [{"titleJp": "一", "titleZh": "第一章", "chapterId": "1", "createAt": 1}],
+        "visited": 1,
+        "syncAt": 0,
+        "favored": null,
+        "lastReadChapterId": null,
+        "jp": 1,
+        "baidu": 0,
+        "youdao": 0,
+        "gpt": 0,
+        "sakura": 1
+    }))
+    .unwrap();
+    let chapter: model::Chapter = serde_json::from_value(serde_json::json!({
+        "titleJp": "一",
+        "titleZh": "第一章",
+        "novelTitleJp": "Reader Test",
+        "novelTitleZh": "阅读菜单测试",
+        "prevId": null,
+        "nextId": null,
+        "paragraphs": ["テスト本文"],
+        "sakuraParagraphs": ["测试正文"]
+    }))
+    .unwrap();
+    ui.app().repo.store.write_cache("novels", &key, &novel).unwrap();
+    ui.app().repo.store.write_cache("chapters", &(&key, &"1".to_owned()), &chapter).unwrap();
+
+    ui.push(Box::new(pages::reader::ReaderPage::new(key, "1".into())));
+    ui.settle(std::time::Duration::from_millis(500));
+    let _ = ui.frame();
+    // Open reader chrome menu via center tap.
+    tap_ui(&mut ui, 300, 400);
+    let _ = ui.frame();
+    assert!(ui.hits().rect_of(kn_ui::HitId(30)).is_some(), "quick translation source button missing");
+    let bilingual = ui.hits().rect_of(kn_ui::HitId(31)).expect("quick display mode button missing");
+    tap_ui(&mut ui, bilingual.x + bilingual.w as i32 / 2, bilingual.y + bilingual.h as i32 / 2);
+    let _ = ui.frame();
+    let both = ui.hits().rect_of(kn_ui::HitId(710_001)).expect("bilingual choice option missing");
+    tap_ui(&mut ui, both.x + both.w as i32 / 2, both.y + both.h as i32 / 2);
+    ui.settle(std::time::Duration::from_millis(200));
+    let _ = ui.frame();
+    assert!(ui.app().config.show_original && ui.app().config.show_translation);
+
+    drop(ui);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[cfg(windows)]
+fn text_modal_uses_clean_frame_and_dismisses_on_outside_tap() {
+    let (root, mut ui) = modal_test_ui();
+    ui.push(Box::new(pages::me::MePage::default()));
+    let before = ui.frame().0;
+
+    let page = Box::new(pages::text::TextPage::new("注释", "测试注释正文内容"));
+    assert_eq!(kn_ui::Page::wants_backdrop(page.as_ref()), kn_ui::Backdrop::CleanFrame);
+    ui.push(page);
+    let modal = ui.frame().0;
+    assert_ne!(before.data(), modal.data());
+    assert_eq!(before.data()[..600 * 10], modal.data()[..600 * 10], "clean backdrop top margin altered");
+
+    // Tap inside card interior keeps modal open.
+    tap_ui(&mut ui, 300, 400);
+    let _ = ui.frame();
+    assert!(ui.hits().rect_of(kn_ui::HitId(1)).is_some(), "inside tap closed TextPage unexpectedly");
+
+    // Tap outside card closes modal and restores underlying page.
+    tap_ui(&mut ui, 20, 20);
+    let after = ui.frame().0;
+    assert_eq!(before.data(), after.data(), "outside tap did not close TextPage");
+
+    drop(ui);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn favored_export_writes_sanitized_txt_and_json_files() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        for expected in 0..2 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            assert!(
+                req.contains("GET /api/user/favored/export"),
+                "unexpected request #{expected}: {req}"
+            );
+            let body = serde_json::json!({
+                "version": 1,
+                "exportedAt": "2026-12-05T12:00:00Z",
+                "folders": [
+                    {
+                        "type": "web",
+                        "id": "default",
+                        "title": "轻文库/测试",
+                        "novels": [
+                            {
+                                "providerId": "syosetu",
+                                "novelId": "n100",
+                                "title": "原名",
+                                "titleZh": "导出测试Web"
+                            }
+                        ]
+                    },
+                    {
+                        "type": "wenku",
+                        "id": "empty-folder",
+                        "title": "空收藏夹",
+                        "novels": []
+                    }
+                ]
+            })
+            .to_string();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+        }
+    });
+
+    let root = temporary();
+    let client = api::ApiClient::new(&base, 5, false).unwrap();
+    {
+        let mut s = client.session.lock().unwrap();
+        s.username = "u".into();
+        s.token = "tok".into();
+    }
+
+    let json_name = crate::favored_export::export(&client, &root, Some("web"), Some("default"), true)
+        .expect("json export failed");
+    assert_eq!(json_name, "网络-轻文库_测试-2026-12-05.json");
+    let json_text = std::fs::read_to_string(root.join("exports").join(&json_name)).unwrap();
+    assert!(json_text.contains("导出测试Web"));
+    assert!(json_text.contains("/novel/syosetu/n100"));
+
+    let txt_name = crate::favored_export::export(&client, &root, None, None, false)
+        .expect("txt export failed");
+    assert_eq!(txt_name, "收藏夹备份-2026-12-05.txt");
+    let txt_text = std::fs::read_to_string(root.join("exports").join(&txt_name)).unwrap();
+    assert!(txt_text.contains("（空）"));
+    assert!(txt_text.contains("导出测试Web"));
+    assert!(txt_text.contains("/novel/syosetu/n100"));
+
+    server.join().unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[cfg(windows)]
+fn cloud_history_marks_updates_and_formats_read_time() {
+    use std::{
+        io::{Read, Write},
+        time::Duration,
+    };
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        for _ in 0..2 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let body = if req.contains("GET /api/user/read-history/paused") {
+                "false".to_string()
+            } else {
+                assert!(
+                    req.contains("GET /api/user/read-history?"),
+                    "unexpected history request: {req}"
+                );
+                serde_json::json!({
+                    "pageNumber": 1,
+                    "items": [{
+                        "providerId": "syosetu",
+                        "novelId": "n888",
+                        "titleJp": "Updated Novel JP",
+                        "titleZh": "已更新历史测试小说",
+                        "type": "连载中",
+                        "total": 20,
+                        "jp": 20,
+                        "baidu": 0,
+                        "youdao": 0,
+                        "gpt": 0,
+                        "sakura": 20,
+                        "lastReadAt": 1_700_000_000_i64,
+                        "updateAt": 1_700_050_000_i64
+                    }]
+                })
+                .to_string()
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+        }
+    });
+
+    let (root, mut ui) = modal_test_ui();
+    ui.app().repo.api = api::ApiClient::new(&base, 5, false).unwrap();
+    {
+        let mut s = ui.app().repo.api.session.lock().unwrap();
+        s.username = "u".into();
+        s.token = "tok".into();
+    }
+    ui.app().repo.offline = false;
+    ui.push(Box::new(pages::cloud::CloudPage::root(
+        pages::cloud::Mode::History,
+    )));
+    ui.settle(Duration::from_millis(500));
+    let _ = ui.frame();
+
+    assert!(ui.hits().rect_of(kn_ui::HitId(200)).is_some(), "history row missing");
+    assert!(ui.hits().rect_of(kn_ui::HitId(10)).is_some(), "pause toggle hit missing");
+    assert!(ui.hits().rect_of(kn_ui::HitId(11)).is_some(), "clear history hit missing");
+
+    drop(ui);
+    server.join().unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[cfg(windows)]
+fn history_tab_opens_cloud_history_directly_without_local_switcher() {
+    let (root, mut ui) = modal_test_ui();
+    let _ = ui.frame();
+    let hist_tab = ui
+        .hits()
+        .rect_of(kn_ui::HitId(pages::TAB_BASE + 1))
+        .expect("history tab hit missing");
+    tap_ui(
+        &mut ui,
+        hist_tab.x + hist_tab.w as i32 / 2,
+        hist_tab.y + hist_tab.h as i32 / 2,
+    );
+    ui.settle(std::time::Duration::from_millis(200));
+    let _ = ui.frame();
+
+    assert!(
+        ui.hits().rect_of(kn_ui::HitId(68)).is_none(),
+        "cloud/local history switcher HitId(68) should be removed"
+    );
+    assert!(
+        ui.hits().rect_of(kn_ui::HitId(99)).is_some(),
+        "signed-out cloud history should offer login HitId(99)"
+    );
+    assert!(ui.hits().rect_of(kn_ui::HitId(10)).is_none());
+
+    drop(ui);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[cfg(windows)]
+fn discover_ranks_and_catalog_preserve_consistent_header_gap() {
+    let (root, mut ui) = modal_test_ui();
+    let expected_y = (ui.app().metrics.header_h() + ui.app().metrics.section_gap()) as i32;
+
+    ui.push(Box::new(pages::library::LibraryPage::discover()));
+    ui.settle(std::time::Duration::from_millis(200));
+    let _ = ui.frame();
+    let web_seg = ui.hits().rect_of(kn_ui::HitId(50)).expect("web segmented missing");
+    assert_eq!(web_seg.y, expected_y, "discover segmented top gap mismatch");
+    assert!(ui.hits().rect_of(kn_ui::HitId(20)).is_some(), "web search bar missing");
+    assert!(ui.hits().rect_of(kn_ui::HitId(22)).is_some(), "web sort select missing");
+    assert!(ui.hits().rect_of(kn_ui::HitId(21)).is_some(), "web filter button missing");
+
+    ui.push(Box::new(pages::ranks::RankCategories));
+    let _ = ui.frame();
+    let rank_seg = ui.hits().rect_of(kn_ui::HitId(50)).expect("rank segmented missing");
+    assert_eq!(rank_seg.y, expected_y, "ranks segmented top gap mismatch");
+
+    let key = model::NovelKey {
+        provider_id: "syosetu".into(),
+        novel_id: "cat1".into(),
+    };
+    let novel: model::Novel = serde_json::from_value(serde_json::json!({
+        "titleJp": "目录间距测试",
+        "authors": [],
+        "type": "连载中",
+        "attentions": [],
+        "keywords": [],
+        "totalCharacters": 100,
+        "introductionJp": "",
+        "introductionZh": "",
+        "glossary": {},
+        "toc": [{"titleJp": "第一章", "chapterId": "1"}],
+        "visited": 0,
+        "syncAt": 0,
+        "jp": 1,
+        "baidu": 0,
+        "youdao": 0,
+        "gpt": 0,
+        "sakura": 0
+    }))
+    .unwrap();
+    ui.push(Box::new(pages::book::BookPage::catalog(key, Some(novel))));
+    let _ = ui.frame();
+    let cat_seg = ui.hits().rect_of(kn_ui::HitId(70)).expect("catalog segmented missing");
+    let sort_btn = ui.hits().rect_of(kn_ui::HitId(72)).expect("catalog sort button missing");
+    assert_eq!(cat_seg.y, expected_y, "catalog segmented top gap mismatch");
+    assert!(sort_btn.y >= expected_y, "catalog sort button flush against header");
+
+    drop(ui);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn epub_groups_untitled_color_pages_and_reads_image_dimensions() {
+    let mut dark_png = Vec::new();
+    kn_render::Bitmap::new(800, 1200, 0x40)
+        .write_png(&mut dark_png)
+        .unwrap();
+    let mut white_png = Vec::new();
+    kn_render::Bitmap::new(800, 1200, 0xff)
+        .write_png(&mut white_png)
+        .unwrap();
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let entries: Vec<(&str, &[u8])> = vec![
+        (
+            "META-INF/container.xml",
+            br#"<container><rootfiles><rootfile full-path="OEBPS/book.opf"/></rootfiles></container>"#,
+        ),
+        (
+            "OEBPS/book.opf",
+            "<package><metadata><title>彩页分组测试</title></metadata><manifest><item id=\"c0\" href=\"text/cover.xhtml\"/><item id=\"c1\" href=\"text/color1.xhtml\"/><item id=\"c2\" href=\"text/blank.xhtml\"/><item id=\"ch1\" href=\"text/ch1.xhtml\"/><item id=\"il\" href=\"text/illust.xhtml\"/><item id=\"nav\" properties=\"nav\" href=\"nav.xhtml\"/><item id=\"i_dark\" href=\"images/dark.png\"/><item id=\"i_white\" href=\"images/white.png\"/></manifest><spine><itemref idref=\"c0\"/><itemref idref=\"c1\"/><itemref idref=\"c2\"/><itemref idref=\"ch1\"/><itemref idref=\"il\"/></spine></package>".as_bytes(),
+        ),
+        (
+            "OEBPS/nav.xhtml",
+            "<html><body><nav><ol><li><a href=\"text/cover.xhtml\">封面</a></li><li><a href=\"text/ch1.xhtml\">第一章</a></li></ol></nav></body></html>".as_bytes(),
+        ),
+        (
+            "OEBPS/text/cover.xhtml",
+            br#"<html><body><div><img src="../images/dark.png"/></div></body></html>"#,
+        ),
+        (
+            "OEBPS/text/color1.xhtml",
+            br#"<html><body><div><img src="../images/dark.png"/></div></body></html>"#,
+        ),
+        (
+            "OEBPS/text/blank.xhtml",
+            br#"<html><body><div><img src="../images/white.png"/></div></body></html>"#,
+        ),
+        (
+            "OEBPS/text/ch1.xhtml",
+            "<html><body><p>第一章正文段落</p></body></html>".as_bytes(),
+        ),
+        (
+            "OEBPS/text/illust.xhtml",
+            br#"<html><body><div><img src="../images/dark.png"/></div></body></html>"#,
+        ),
+        ("OEBPS/images/dark.png", dark_png.as_slice()),
+        ("OEBPS/images/white.png", white_png.as_slice()),
+    ];
+    for (name, bytes) in entries {
+        zip.start_file(name, zip::write::FileOptions::default())
+            .unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    let root = temporary();
+    let store = store::Store::new(root.clone(), "http://localhost");
+    let epub_bytes = zip.finish().unwrap().into_inner();
+    let key = epub::import(&store, &"color-pages", &epub_bytes, "test.epub").unwrap();
+    let book = epub::index(&store, &key).unwrap();
+    assert_eq!(book.chapters.len(), 2);
+    assert_eq!(book.spine_map, vec![0, 0, 0, 1, 1]);
+    assert_eq!(book.chapters[0].extra_paths.len(), 2);
+    assert_eq!(book.chapters[1].extra_paths, vec!["OEBPS/text/illust.xhtml"]);
+
+    let front = epub::document(&store, &key, "0").unwrap();
+    assert_eq!(front.blocks.len(), 2, "blank white spacer should be omitted");
+    assert!(front.blocks.iter().all(|b| b.full_page && b.width == 800 && b.height == 1200));
+
+    let ch1 = epub::document(&store, &key, "1").unwrap();
+    assert_eq!(ch1.blocks[0].text, "第一章正文段落");
+    assert_eq!(ch1.blocks[1].kind, kn_text::BlockKind::Image);
+    assert!(ch1.blocks[1].full_page);
+    assert_eq!((ch1.blocks[1].width, ch1.blocks[1].height), (800, 1200));
+    assert_eq!(epub::chapter(&store, &key, "4").unwrap().title_jp, "第一章");
+
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[cfg(windows)]
+fn local_books_lists_cached_epubs_only_and_deletes_single_book() {
+    let (root, mut ui) = modal_test_ui();
+    let store = ui.app().repo.store.clone();
+    let epub_key = epub::import(&store, &"cached-book", &synthetic_epub(), "cached.epub").unwrap();
+    let _txt_key = epub::import(&store, &"plain-txt", b"hello txt", "note.txt").unwrap();
+
+    let listed = epub::list_cached(&store);
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].key, epub_key);
+    assert_eq!(listed[0].title, "合成测试书");
+
+    ui.push(Box::new(pages::library::LibraryPage::local_books()));
+    ui.settle(std::time::Duration::from_millis(300));
+    let _ = ui.frame();
+    assert!(ui.hits().rect_of(kn_ui::HitId(30)).is_none(), "import button should be removed");
+    assert!(ui.hits().rect_of(kn_ui::HitId(200)).is_some(), "cached epub row missing");
+
+    epub::delete_cached(&store, &epub_key).unwrap();
+    assert!(epub::list_cached(&store).is_empty());
+    assert!(!epub::file(&store, &epub_key).exists());
+
+    drop(ui);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[cfg(windows)]
+fn reader_image_page_flash_defaults_off_and_respects_config() {
+    assert!(!store::Config::default().image_page_flash);
+    let mut dark_png = Vec::new();
+    kn_render::Bitmap::new(800, 1200, 0x40)
+        .write_png(&mut dark_png)
+        .unwrap();
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let mut ch_html = String::from("<html><body>");
+    for n in 0..16 {
+        ch_html.push_str(&format!("<p>段落 {n}</p>"));
+    }
+    ch_html.push_str("<div><img src=\"../images/ill.png\"/></div></body></html>");
+    let entries: Vec<(&str, &[u8])> = vec![
+        (
+            "META-INF/container.xml",
+            br#"<container><rootfiles><rootfile full-path="OEBPS/book.opf"/></rootfiles></container>"#,
+        ),
+        (
+            "OEBPS/book.opf",
+            "<package><metadata><title>闪刷开关测试</title></metadata><manifest><item id=\"ch\" href=\"text/ch.xhtml\"/><item id=\"img\" href=\"images/ill.png\"/></manifest><spine><itemref idref=\"ch\"/></spine></package>".as_bytes(),
+        ),
+        ("OEBPS/text/ch.xhtml", ch_html.as_bytes()),
+        ("OEBPS/images/ill.png", dark_png.as_slice()),
+    ];
+    for (name, bytes) in entries {
+        zip.start_file(name, zip::write::FileOptions::default())
+            .unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    let (root, mut ui) = modal_test_ui();
+    let store = ui.app().repo.store.clone();
+    let epub_bytes = zip.finish().unwrap().into_inner();
+    let key = epub::import(&store, &"flash-toggle", &epub_bytes, "flash.epub").unwrap();
+
+    ui.push(Box::new(pages::reader::ReaderPage::new(key, "0".into())));
+    ui.settle(std::time::Duration::from_millis(500));
+    let _ = ui.frame();
+
+    // Flip to page 1 (image page) with image_page_flash=false: must NOT force RefreshHint::Flash.
+    tap_ui(&mut ui, 500, 400);
+    ui.settle(std::time::Duration::from_millis(300));
+    let (_, img_hint) = ui.frame();
+    assert_ne!(img_hint, Some(kn_ui::RefreshHint::Flash));
+
+    // Flip back to page 0, enable image_page_flash=true, then flip forward to the image page: must Flash.
+    ui.app().config.image_page_flash = true;
+    tap_ui(&mut ui, 50, 400);
+    ui.settle(std::time::Duration::from_millis(200));
+    let _ = ui.frame();
+    tap_ui(&mut ui, 500, 400);
+    ui.settle(std::time::Duration::from_millis(200));
+    let (_, enabled_hint) = ui.frame();
+    assert_eq!(enabled_hint, Some(kn_ui::RefreshHint::Flash));
+
+    drop(ui);
+    std::fs::remove_dir_all(root).unwrap();
+}

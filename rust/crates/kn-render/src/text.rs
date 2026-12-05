@@ -56,6 +56,8 @@ pub struct Synth {
     pub bold: bool,
     /// 斜体: 光栅化时把轮廓向右倾斜 (约 12°)
     pub italic: bool,
+    /// 阅读设置的粗细 (-4~4, 0 = 原始), 与网页粗体叠加, 不改变 advance。
+    pub weight: i8,
 }
 
 /// 斜体的倾斜系数 (x += y * k, 约 12°)。
@@ -237,45 +239,52 @@ impl FontStore {
         }
     }
 
+    fn char_advance(&self, style: &TextStyle, ch: char) -> f32 {
+        let ch = inline_char(ch);
+        let font = self.pick_font(style.fonts, ch);
+        self.advance(font, ch, style.size_px)
+    }
+
     /// 整段宽度 = 逐字按回退链选字体后的 advance 之和。
     pub fn measure(&self, text: &str, style: &TextStyle) -> f32 {
+        if text.len() <= 24 {
+            return text.chars().map(|ch| self.char_advance(style, ch)).sum();
+        }
         let mut total = 0.0f32;
         // Per-call memo so repeated chars don't re-run cmap/fallback lookups.
-        let mut memo: HashMap<char, f32> = HashMap::new();
+        let mut memo: FxMap<char, f32> = FxMap::default();
         for ch in text.chars() {
-            let ch = inline_char(ch);
-            let w = *memo.entry(ch).or_insert_with(|| {
-                let font = self.pick_font(&style.fonts, ch);
-                self.advance(font, ch, style.size_px)
-            });
+            let w = *memo.entry(ch).or_insert_with(|| self.char_advance(style, ch));
             total += w;
         }
         total
     }
 
-    /// 最长可容纳前缀 + 省略号。宽度按 measure 的顺序累加, 每个字符只查一次字体。
-    pub fn fit(&self, text: &str, style: &TextStyle, max_width: f32) -> String {
-        let mut memo = HashMap::new();
-        let mut prefixes = vec![(0, 0.0f32)];
-        let mut total = 0.0;
+    /// 最长可容纳前缀 + 省略号, 同时返回拟合后文字的测量宽度 (避免调用方再算一遍)。
+    pub fn fit_width(&self, text: &str, style: &TextStyle, max_width: f32) -> (String, f32) {
+        if text.is_empty() {
+            return (String::new(), 0.0);
+        }
+        let ellipsis = self.char_advance(style, '…');
+        let mut total = 0.0f32;
+        let mut cut = 0usize;
+        let mut cut_w = 0.0f32;
         for (i, ch) in text.char_indices() {
-            let end = i + ch.len_utf8();
-            let ch = inline_char(ch);
-            total += *memo.entry(ch).or_insert_with(|| {
-                self.advance(self.pick_font(&style.fonts, ch), ch, style.size_px)
-            });
-            prefixes.push((end, total));
-        }
-        if total <= max_width {
-            return text.to_string();
-        }
-        let ellipsis = self.measure("…", style);
-        for &(end, width) in prefixes.iter().rev().skip(1) {
-            if width + ellipsis <= max_width {
-                return format!("{}…", &text[..end]);
+            total += self.char_advance(style, ch);
+            if total + ellipsis <= max_width {
+                cut = i + ch.len_utf8();
+                cut_w = total;
+            }
+            if total > max_width {
+                return (format!("{}…", &text[..cut]), cut_w + ellipsis);
             }
         }
-        "…".to_string()
+        (text.to_string(), total)
+    }
+
+    /// 最长可容纳前缀 + 省略号。
+    pub fn fit(&self, text: &str, style: &TextStyle, max_width: f32) -> String {
+        self.fit_width(text, style, max_width).0
     }
 
     /// 字号对应的 ascent/descent/行高 (像素), 取链上第一个字体。
@@ -419,7 +428,7 @@ pub struct GlyphCache {
     max_bytes: usize,
     bytes_used: usize,
     tick: u64,
-    map: FxMap<(FontId, u32, u32), GlyphEntry>,
+    map: FxMap<(FontId, u32, u32, i8), GlyphEntry>,
     /// 字体链 → 编号 (按整条链查, 不会串号; 编号不复用)。
     chains: FxMap<Vec<FontId>, u32>,
     next_chain: u32,
@@ -471,6 +480,7 @@ impl GlyphCache {
         gid: GlyphId,
         size_px: f32,
         italic: bool,
+        thin: i8,
     ) -> GlyphEntry {
         let font_ref = fonts.font_ref(font_id);
         let metrics = font_ref.glyph_metrics(Size::new(size_px), LocationRef::default());
@@ -485,6 +495,36 @@ impl GlyphCache {
             let settings = DrawSettings::unhinted(Size::new(size_px), LocationRef::default());
             if outline.draw(settings, &mut pen).is_ok() && !pen.cmds.is_empty() {
                 let (pixels, placement) = Mask::new(&pen.cmds).style(Fill::NonZero).render();
+                // 分数像素收缩: 与相邻覆盖率的最小值混合。最多收缩 0.75 px,
+                // 保留细笔画的部分覆盖率, 避免小字号直接断笔; 结果按粗细单独缓存。
+                let pixels = if thin < 0 {
+                    let amount = (size_px * 0.004 * -thin as f32).min(0.75);
+                    let w = placement.width as usize;
+                    let h = placement.height as usize;
+                    let mix = (amount * 256.0).round() as u32;
+                    let keep = 256 - mix;
+                    let mut out = vec![0u8; pixels.len()];
+                    for y in 0..h {
+                        let row = y * w;
+                        for x in 0..w {
+                            let i = row + x;
+                            let p = pixels[i];
+                            let neighbor = if x == 0 || y == 0 || x + 1 == w || y + 1 == h {
+                                0
+                            } else {
+                                pixels[i - 1]
+                                    .min(pixels[i + 1])
+                                    .min(pixels[i - w])
+                                    .min(pixels[i + w])
+                                    .min(p)
+                            };
+                            out[i] = ((p as u32 * keep + neighbor as u32 * mix + 128) >> 8) as u8;
+                        }
+                    }
+                    out
+                } else {
+                    pixels
+                };
                 return GlyphEntry {
                     width: placement.width,
                     height: placement.height,
@@ -515,7 +555,7 @@ impl GlyphCache {
             return;
         }
         let goal = self.max_bytes / 4 * 3;
-        let mut ages: Vec<(u64, (FontId, u32, u32))> =
+        let mut ages: Vec<(u64, (FontId, u32, u32, i8))> =
             self.map.iter().map(|(k, e)| (e.last_used, *k)).collect();
         let mut start = 0;
         while self.bytes_used > goal && start < ages.len() {
@@ -588,11 +628,18 @@ impl GlyphCache {
         }
         // 斜体字形单独缓存 (最高位做标记)
         let size_key = quantize_size(style.size_px) | if synth.italic { 1 << 31 } else { 0 };
+        let extra = if synth.weight <= 0 {
+            0
+        } else {
+            (style.size_px * 0.02 * synth.weight.min(4) as f32)
+                .round()
+                .max(1.0) as i32
+        };
         let strokes = if synth.bold {
             bold_strokes(style.size_px)
         } else {
             0
-        };
+        } + extra;
         let base_y = baseline_y.round() as i32;
         let start_x_64 = (x as f64 * 64.0).round() as i64;
         let mut pen_x_64 = start_x_64;
@@ -614,14 +661,16 @@ impl GlyphCache {
                 (font_id, fonts.glyph_id(font_id, ch))
             });
 
-            let key = (font_id, gid.to_u32(), size_key);
+            let thin = synth.weight.clamp(-4, 0);
+            let key = (font_id, gid.to_u32(), size_key, thin);
             self.tick += 1;
             let tick = self.tick;
             if self.map.contains_key(&key) {
                 self.stats.hits += 1;
             } else {
                 self.stats.misses += 1;
-                let mut entry = Self::rasterize(fonts, font_id, gid, style.size_px, synth.italic);
+                let mut entry =
+                    Self::rasterize(fonts, font_id, gid, style.size_px, synth.italic, thin);
                 entry.last_used = tick; // 先标记为最新, 免得插入后立刻被淘汰
                 self.bytes_used += entry.byte_size();
                 self.map.insert(key, entry);

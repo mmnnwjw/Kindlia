@@ -9,6 +9,8 @@ pub struct MePage {
     busy: bool,
     notice: String,
     confirm: Option<(u8, choice::Choice)>,
+    about: bool,
+    about_backdrop: Option<Bitmap>,
 }
 impl Page<Kindlia> for MePage {
     fn id(&self) -> PageId {
@@ -19,77 +21,141 @@ impl Page<Kindlia> for MePage {
             c.render(cx, f);
             return;
         }
-        header(cx, f, "我的", false);
         let m = cx.app.metrics;
+        if self.about {
+            if let Some(bg) = &self.about_backdrop {
+                f.blit(bg, bg.bounds(), 0, 0);
+            }
+            cx.hits.clear();
+            let mut ink = Ink {
+                fonts: cx.fonts,
+                glyphs: cx.glyphs,
+                chain: &cx.app.ui_fonts,
+            };
+            widgets::dialog(
+                &mut ink,
+                f,
+                cx.hits,
+                &cx.theme,
+                &m,
+                "关于 Kindlia",
+                &[
+                    concat!("Kindlia v", env!("CARGO_PKG_VERSION")),
+                    "AutoNovel 原生 Kindle 客户端",
+                    "基于 KinNovel v1.7.0 · GPL-3.0-or-later",
+                ],
+                &[
+                    ("检查更新", HitId(25), ButtonStyle::Secondary),
+                    ("好", HitId(1), ButtonStyle::Primary),
+                ],
+            );
+            return;
+        }
+        header(cx, f, "我的", false);
         let w = cx.width;
-        let y = m.header_h();
+        let top = (m.header_h() + m.section_gap()) as i32;
         let signed = cx.app.repo.api.signed_in();
         let username = cx.app.repo.api.username();
-        row(
-            cx,
-            f,
-            Rect::new(0, y as i32, w, m.row_h()),
+        let card_h = (m.touch as f32 * 1.45).round() as u32;
+        let card = Rect::new(m.margin as i32, top, w - 2 * m.margin, card_h);
+        widgets::card(f, &cx.theme, &m, card);
+
+        let mut ink = Ink {
+            fonts: cx.fonts,
+            glyphs: cx.glyphs,
+            chain: &cx.app.ui_fonts,
+        };
+        let pad = (m.margin as i32 * 2 / 3).max(16);
+        let btn_w = (m.touch * 2).min(card.w / 3);
+        let btn_h = (m.touch * 4 / 5).max(m.tiny as u32 * 2);
+        let btn_r = Rect::new(
+            card.right() - pad - btn_w as i32,
+            card.y + (card.h as i32 - btn_h as i32) / 2,
+            btn_w,
+            btn_h,
+        );
+        let text_w = (btn_r.x - card.x - pad * 2).max(1) as f32;
+        let line1 = ink.fit(
             if signed {
                 &username
             } else {
-                "登录 Novelia 账号"
+                "未登录 Novelia 账号"
             },
-            if signed {
-                "收藏夹和阅读历史已启用"
-            } else {
-                "用户名与密码只用于登录，密码不保存"
-            },
-            "",
-            None,
+            m.body,
+            text_w,
         );
-        if !signed {
-            button(
-                cx,
-                f,
-                Rect::new(
-                    m.margin as i32,
-                    (y + m.row_h()) as i32,
-                    w - 2 * m.margin,
-                    m.touch,
-                ),
-                "登录",
-                10,
-                !self.busy,
-            );
+        let status_line = if cx.app.repo.offline {
+            "离线模式 · 仅限已缓存内容"
+        } else if signed && cx.app.config.gateway_enabled {
+            "已登录 · 反代已启用"
+        } else if signed {
+            "已登录 · 直连模式"
+        } else if cx.app.config.gateway_enabled {
+            "反代已启用 · 登录后同步收藏与历史"
         } else {
-            button(
-                cx,
-                f,
-                Rect::new(
-                    m.margin as i32,
-                    (y + m.row_h()) as i32,
-                    w - 2 * m.margin,
-                    m.touch,
-                ),
-                "退出登录",
-                13,
-                !self.busy,
-            );
-        }
-        let start = y + m.row_h() + m.touch + m.margin / 2;
-        for (i, (t, id)) in [
-            ("阅读统计", 24),
-            ("检查更新", 25),
-            ("设置", 20),
-            ("本地书籍", 26),
-            ("存储空间", 21),
-            ("关于 Kindlia", 22),
-            ("退出应用", 23),
-        ]
-        .iter()
-        .enumerate()
-        {
+            "直连模式 · 仅在登录时使用密码"
+        };
+        let line2 = ink.fit(status_line, m.small, text_w);
+        let text_total = (m.body * 1.25 + m.small * 1.3) as i32;
+        let ty = card.y + (card.h as i32 - text_total) / 2;
+        ink.text(f, card.x + pad, ty, &line1, m.body, cx.theme.foreground);
+        ink.text(
+            f,
+            card.x + pad,
+            ty + (m.body * 1.35) as i32,
+            &line2,
+            m.small,
+            cx.theme.muted,
+        );
+        widgets::button(
+            &mut ink,
+            f,
+            &cx.theme,
+            &m,
+            btn_r,
+            if signed { "退出登录" } else { "登录" },
+            if self.busy {
+                ButtonStyle::Disabled
+            } else if signed {
+                ButtonStyle::Secondary
+            } else {
+                ButtonStyle::Primary
+            },
+        );
+        cx.hits
+            .add(HitId(if signed { 13 } else { 10 }), btn_r)
+            .rounded(m.radius)
+            .enabled(!self.busy);
+
+        let update_sub = cx
+            .app
+            .pending_update
+            .as_ref()
+            .map(|r| format!("发现新版本 v{}", r.version))
+            .unwrap_or_else(|| concat!("当前版本 v", env!("CARGO_PKG_VERSION")).into());
+        let rows_list: [(&str, &str, u32); 7] = [
+            ("阅读统计", "阅读时长与偏好概览", 24),
+            ("检查更新", &update_sub, 25),
+            ("设置", "阅读排版、显示、网络与隐私", 20),
+            ("本地书籍", "已缓存的 EPUB 文件 · 长按删除", 26),
+            ("存储空间", "缓存大小统计与清理", 21),
+            ("关于 Kindlia", "基于 KinNovel v1.7.0 构建", 22),
+            ("退出应用", "返回 Kindle 书架", 23),
+        ];
+        let start = card.bottom() as u32 + m.section_gap();
+        let avail = cx
+            .height
+            .saturating_sub(m.tab_bar_h() + m.touch + start);
+        let row_h = (avail / rows_list.len() as u32)
+            .min((m.touch as f32 * 1.12) as u32)
+            .max(m.small as u32 * 2);
+        for (i, (t, sub, id)) in rows_list.iter().enumerate() {
             row(
                 cx,
                 f,
-                Rect::new(0, (start + i as u32 * m.row_h()) as i32, w, m.row_h()),
+                Rect::new(0, (start + i as u32 * row_h) as i32, w, row_h),
                 t,
-                "",
+                sub,
                 ">",
                 Some(*id),
             );
@@ -114,18 +180,44 @@ impl Page<Kindlia> for MePage {
         draw_tabs(cx, f, 3);
     }
     fn wants_backdrop(&self) -> kn_ui::Backdrop {
-        self.confirm
-            .as_ref()
-            .map(|(_, c)| c.wants_backdrop())
-            .unwrap_or(kn_ui::Backdrop::None)
+        if self.about {
+            if self.about_backdrop.is_none() {
+                kn_ui::Backdrop::CleanFrame
+            } else {
+                kn_ui::Backdrop::None
+            }
+        } else {
+            self.confirm
+                .as_ref()
+                .map(|(_, c)| c.wants_backdrop())
+                .unwrap_or(kn_ui::Backdrop::None)
+        }
     }
     fn set_backdrop(&mut self, b: Option<Bitmap>) {
-        if let Some((_, c)) = &mut self.confirm {
+        if self.about {
+            self.about_backdrop = b;
+        } else if let Some((_, c)) = &mut self.confirm {
             c.set_backdrop(b);
         }
     }
     fn on_input(&mut self, cx: &mut Cx<Kindlia>, e: &InputEvent) -> Transition<Kindlia> {
         if matches!(e,InputEvent::Gesture(g) if g.kind==kn_platform::GestureKind::Down) {
+            return Transition::None;
+        }
+        if self.about {
+            match hit(cx, e) {
+                Some(25) => {
+                    self.about = false;
+                    self.about_backdrop = None;
+                    return Transition::Push(Box::new(update::UpdatePage::default()));
+                }
+                Some(1) | Some(u32::MAX) => {
+                    self.about = false;
+                    self.about_backdrop = None;
+                    cx.request_redraw(RefreshHint::Clean);
+                }
+                _ => {}
+            }
             return Transition::None;
         }
 
@@ -167,14 +259,10 @@ impl Page<Kindlia> for MePage {
             Some(20) => return Transition::Push(Box::new(settings::SettingsPage::new(cx.app))),
             Some(21) => return Transition::Push(Box::new(storage::StoragePage::default())),
             Some(22) => {
-                return Transition::Push(Box::new(text::TextPage::new(
-                    "关于 Kindlia",
-                    concat!(
-                        "Kindlia ",
-                        env!("CARGO_PKG_VERSION"),
-                        "\nAutoNovel 原生 Kindle 客户端\n基于 KinNovel，GPL-3.0-or-later"
-                    ),
-                )))
+                self.about = true;
+                self.about_backdrop = None;
+                cx.request_redraw(RefreshHint::Ui);
+                return Transition::None;
             }
             Some(24) => return Transition::Push(Box::new(stats::StatsPage::default())),
             Some(25) => return Transition::Push(Box::new(update::UpdatePage::default())),

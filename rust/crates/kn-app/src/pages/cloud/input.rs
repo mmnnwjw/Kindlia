@@ -112,6 +112,12 @@ impl CloudPage {
                             let pending = self.confirm.take();
                             if n == 1 {
                                 if let Some(CloudConfirm::DeletePath(path)) = pending {
+                                    if matches!(self.mode, Mode::History)
+                                        && self.items.len() == 1
+                                        && self.page > 0
+                                    {
+                                        self.page -= 1;
+                                    }
                                     self.mutate(cx, "DELETE", path, Value::Null);
                                 }
                             }
@@ -177,6 +183,20 @@ impl CloudPage {
         }
 
         if self.editing {
+            if let Some(h) = hit(cx, event) {
+                if h == 420 && self.searching {
+                    cx.app.repo.store.clear_search_history();
+                    cx.request_redraw(RefreshHint::Ui);
+                    return Transition::None;
+                }
+                if (400..410).contains(&h) && self.searching {
+                    if let Some(term) = cx.app.repo.store.search_history().get((h - 400) as usize) {
+                        self.editor.set_text(term);
+                        self.submit(cx);
+                        return Transition::None;
+                    }
+                }
+            }
             if let InputEvent::Gesture(g) = event {
                 if let Some(id) = cx
                     .hits
@@ -190,6 +210,27 @@ impl CloudPage {
                         self.submit(cx);
                     }
                     cx.request_redraw(RefreshHint::Ui);
+                    return Transition::None;
+                }
+                let editor_top = cx
+                    .height
+                    .saturating_sub(TextEditor::height(&cx.app.metrics)) as i32;
+                if g.kind == GestureKind::Tap
+                    && g.start.1 < editor_top
+                    && cx
+                        .hits
+                        .at(Point {
+                            x: g.start.0,
+                            y: g.start.1,
+                        })
+                        .is_none()
+                {
+                    self.editor.finish();
+                    if let Mode::Wenku(ref mut q, _) = self.mode {
+                        *q = self.editor.text();
+                    }
+                    self.editing = false;
+                    cx.request_redraw(RefreshHint::Clean);
                     return Transition::None;
                 }
             }
@@ -235,6 +276,22 @@ impl CloudPage {
                         return Transition::Push(Box::new(Self::wenku_search(format!("\"{a}\""))));
                     }
                 }
+            }
+            Some(42) if matches!(self.mode, Mode::WenkuBook(_)) => {
+                if let Some((key, chapter_id)) = self.wenku_resume.clone() {
+                    return Transition::Push(Box::new(reader::ReaderPage::new(key, chapter_id)));
+                }
+            }
+            Some(29) if matches!(self.mode, Mode::Wenku(..)) => {
+                if let Mode::Wenku(ref mut q, _) = self.mode {
+                    q.clear();
+                }
+                self.editor.set_text("");
+                self.page = 0;
+                self.load(cx);
+            }
+            Some(99) if matches!(self.mode, Mode::History) => {
+                return Transition::Push(Box::new(login::LoginPage::new()));
             }
             Some(40) => {
                 self.book_catalog = true;
@@ -344,6 +401,10 @@ impl CloudPage {
                     }
                     Mode::History => {
                         let api = cx.app.repo.api.clone();
+                        let next_paused = self.history_paused.map(|p| !p);
+                        if let Some(p) = next_paused {
+                            self.history_paused = Some(p);
+                        }
                         self.loading = true;
                         cx.spawn(move || {
                             Mutation(api.get::<bool>("user/read-history/paused").and_then(|p| {
@@ -455,12 +516,64 @@ impl CloudPage {
                             }
                         }
                         Action::Volume(n, v, human) => {
+                            self.generation += 1;
+                            let generation = self.generation;
                             self.loading = true;
-                            self.notice = "正在下载 EPUB 并解析目录…".into();
+                            self.download_progress = Some(0.0);
+                            self.notice = "正在连接并下载 EPUB…".into();
                             let repo = cx.app.repo.clone();
                             let config = cx.app.config.clone();
+                            let poster = cx.page_poster();
                             cx.spawn(move || {
-                                EpubResult(open_volume(&repo, &config, &n, &v, human))
+                                let mut last = std::time::Instant::now()
+                                    .checked_sub(std::time::Duration::from_secs(1))
+                                    .unwrap_or_else(std::time::Instant::now);
+                                EpubResult(open_volume_with_progress(
+                                    &repo,
+                                    &config,
+                                    &n,
+                                    &v,
+                                    human,
+                                    |stage| match stage {
+                                        DownloadStage::Downloading { received, total } => {
+                                            if last.elapsed()
+                                                >= std::time::Duration::from_millis(350)
+                                            {
+                                                last = std::time::Instant::now();
+                                                let (msg, ratio) = match total {
+                                                    Some(t) if t > 0 => (
+                                                        format!(
+                                                            "正在下载 EPUB… {}% ({:.1} / {:.1} MB)",
+                                                            (received as u64 * 100 / t as u64)
+                                                                .min(100),
+                                                            received as f64 / 1_048_576.0,
+                                                            t as f64 / 1_048_576.0,
+                                                        ),
+                                                        Some(
+                                                            (received as f32 / t as f32)
+                                                                .clamp(0.0, 1.0),
+                                                        ),
+                                                    ),
+                                                    _ => (
+                                                        format!(
+                                                            "正在下载 EPUB… {:.1} MB",
+                                                            received as f64 / 1_048_576.0
+                                                        ),
+                                                        None,
+                                                    ),
+                                                };
+                                                poster.post(EpubProgress(generation, msg, ratio));
+                                            }
+                                        }
+                                        DownloadStage::Parsing => {
+                                            poster.post(EpubProgress(
+                                                generation,
+                                                "下载完成，正在解析 EPUB 目录…".into(),
+                                                Some(1.0),
+                                            ));
+                                        }
+                                    },
+                                ))
                             });
                         }
                         Action::Comment(c) => {

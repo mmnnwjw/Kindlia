@@ -4,7 +4,7 @@
 
 Novelia（轻小说机翻机器人）的纯 Rust Kindle 墨水屏原生阅读客户端，底层复用自 [KinNovel](https://github.com/mmnnwjw/KinNovel)。
 
-[![Version](https://img.shields.io/badge/version-1.2.2-blue.svg)](https://github.com/mmnnwjw/Kindlia/releases)
+[![Version](https://img.shields.io/badge/version-1.3.0-blue.svg)](https://github.com/mmnnwjw/Kindlia/releases)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Kindle%20%2B%20KUAL-informational)]()
 [![Rust](https://img.shields.io/badge/rust-2021%20edition-lightgrey.svg)]()
@@ -26,7 +26,7 @@ Novelia（轻小说机翻机器人）的纯 Rust Kindle 墨水屏原生阅读客
 
 前置要求：已越狱的 Kindle 设备，并已安装 **[KUAL](https://www.mobileread.com/forums/showthread.php?t=203326)**。
 
-1. 从 [Releases 页面](https://github.com/mmnnwjw/Kindlia/releases) 下载最新压缩包（如 `kindlia-1.2.2.zip`）。
+1. 从 [Releases 页面](https://github.com/mmnnwjw/Kindlia/releases) 下载最新压缩包（如 `kindlia-1.3.0.zip`）。
 2. 连接 Kindle 至电脑，解压并将 `kindlia` 目录完整拷贝到 **`/mnt/us/extensions/`**：
    ```text
    /mnt/us/extensions/kindlia/
@@ -47,15 +47,15 @@ Novelia（轻小说机翻机器人）的纯 Rust Kindle 墨水屏原生阅读客
 
 | 栏目 | 主要功能 |
 | :--- | :--- |
-| **书架** | 云端 Web / 文库收藏夹管理（新建、改名、删除）、本地进度与一键继续阅读 |
-| **历史** | 云端与本机阅读历史同步、章节进度记录、暂停/恢复与批量清理 |
-| **发现** | Web 多条件检索、四大分类榜单与全站搜索；文库浏览与人工/机翻分卷 EPUB 下载 |
-| **我的** | 本地书籍、阅读统计、账号登录、排版/显示/网络/锁屏设置与检查更新 |
+| **书架** | 默认直达「全部收藏」书籍列表，工具栏快速切夹/排序/建夹，一键导出云端收藏（TXT/JSON），继续阅读卡片 |
+| **历史** | 直接展示云端阅读历史、章节更新提示与同步进度、暂停/恢复记录与清理 |
+| **发现** | Web/文库/排行统一双层控件栏、持久搜索栏与历史词条、多条件筛选与排行浏览 |
+| **我的** | 账号与网关状态卡片、已缓存 EPUB 本地阅读与长按删除、统计清理、分组设置与更新 |
 
-- **墨水屏原生栈**：纯 Rust 直接操作 `/dev/fb0` 与硬件刷新控制器，支持原生翻页动画、可调动画阶数、定时全刷清残影、前光调节、休眠书封（Sleep Cover）与锁屏 PIN。
+- **墨水屏原生栈**：纯 Rust 直接操作 `/dev/fb0` 与硬件刷新控制器，针对 REAGL 黑白屏适配低残影刷新与轻量按压反馈，支持原生翻页动画、可调动画阶数、定时全刷清残影、左上角长按截图、右下角长按全刷、原生标题栏自动隐藏/恢复、前光调节、休眠书封与锁屏 PIN。
 - **Novelia 生态接入**：支持登录与令牌刷新（不保存明文密码）、云端收藏/历史同步、Web 与文库阅读以及书籍评论区（浏览、发帖、回复与编辑删除）。
-- **多译源与排版**：支持 Sakura / GPT / 有道 / 百度优选与纯译文、纯原文、中日双语对照；可调字号、行高、段距、首行缩进、页边距与横竖屏方向。
-- **EPUB 与离线阅读**：支持 EPUB2 NCX / EPUB3 nav 目录、主流 CSS 选择器、跨文件注释与栅格/SVG 封面；支持相邻章节预加载、离线缓存阅读与本机统计。
+- **多译源与排版**：支持在设置与阅读菜单中快捷切换 Sakura / GPT / 有道 / 百度与纯译文、纯原文、中日对照；可调字号、字重微调（`-4..+4`）、行高、段距、首行缩进、页边距与横竖屏方向。
+- **EPUB 与离线阅读**：支持 EPUB2 NCX / EPUB3 nav 目录、无目录标题前置彩页/整页插图自动归并及空白衬页剔除、主流 CSS 选择器、跨文件注释与栅格/SVG 封面；支持文库 EPUB 下载进度提示、相邻章节预加载、离线缓存阅读与本机统计；阅读器可按需配置「载入含插图页时全刷」（默认关闭）。
 - **功能边界**：专注读者端浏览与阅读；小说投稿、术语表维护及独立论坛板块请通过 Novelia 网页端操作。
 
 ---
@@ -91,7 +91,7 @@ cd rust
 .\build.ps1 host-test   # 宿主机单元测试
 .\build.ps1 kindle      # 交叉编译 Kindle ARMv7 musl 目标
 cd ..
-python tools/package_release.py   # 生成 dist/kindlia-1.2.2.zip
+python tools/package_release.py   # 生成 dist/kindlia-1.3.0.zip
 ```
 
 *(Linux / macOS / Git Bash 下对应使用 `rust/build.sh`)*

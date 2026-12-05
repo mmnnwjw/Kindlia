@@ -21,15 +21,39 @@ mod view;
 
 struct ListResult(u64, Result<Loaded<ApiPage<NovelOutline>>, String>);
 struct FoldersResult(u64, Result<Vec<serde_json::Value>, String>);
+struct FavoredItemsResult(u64, Result<(Vec<FavoredBook>, usize), String>);
 struct FolderMutation(Result<(), String>);
+struct ExportResult(Result<String, String>);
 struct ShelfResult(Result<Vec<ShelfEntry>, String>);
 struct ClearResult(Result<(), String>);
+struct CachedEpubsResult(Vec<crate::epub::CachedEpub>);
+struct DeleteEpubResult(Result<(), String>);
+struct CoverResult(String, Result<Bitmap, String>, bool);
 struct ArtResult(
     String,
     crate::covers::Metadata,
     Result<Bitmap, String>,
     bool,
 );
+
+#[derive(Clone)]
+pub(super) struct FavoredBook {
+    pub(super) key: crate::model::NovelKey,
+    pub(super) title: String,
+    pub(super) subtitle: String,
+    pub(super) badge: String,
+    pub(super) cover: String,
+    pub(super) wenku_id: Option<String>,
+}
+
+#[derive(Clone)]
+pub(super) enum PendingFolderAction {
+    Create,
+    Rename,
+    MoveBook { book: FavoredBook },
+    RemoveBook { path: String },
+    DeleteLocalEpub(crate::model::NovelKey),
+}
 fn art(
     art: &mut crate::cover_cache::Cache<Option<(crate::covers::Metadata, Bitmap)>>,
     cx: &mut Cx<Kindlia>,
@@ -59,9 +83,14 @@ pub struct LibraryPage {
     history: bool,
     shelf_source: u8,
     folders: Vec<serde_json::Value>,
+    active_folder: String,
+    favored_sort: &'static str,
+    favored_items: Vec<FavoredBook>,
+    folder_view: bool,
     query: ListQuery,
     books: Vec<NovelOutline>,
     shelf: Vec<ShelfEntry>,
+    cached_epubs: Vec<crate::epub::CachedEpub>,
     pages: usize,
     page: usize,
     rows: usize,
@@ -76,7 +105,11 @@ pub struct LibraryPage {
     // Freeze the complete mutation path when selecting a folder, including Web/Wenku.
     managing_folder: Option<(String, String)>,
     renaming_folder: bool,
+    creating_folder: bool,
+    pending_action: Option<PendingFolderAction>,
+    folder_pick_ids: Vec<(String, String)>,
     art: crate::cover_cache::Cache<Option<(crate::covers::Metadata, Bitmap)>>,
+    covers: crate::cover_cache::Cache<Option<Bitmap>>,
 }
 impl LibraryPage {
     pub fn local_books() -> Self {
@@ -110,9 +143,14 @@ impl LibraryPage {
             history: false,
             shelf_source: 1,
             folders: vec![],
+            active_folder: "all".into(),
+            favored_sort: "update",
+            favored_items: vec![],
+            folder_view: false,
             query: ListQuery::default(),
             books: vec![],
             shelf: vec![],
+            cached_epubs: vec![],
             pages: 1,
             page: 0,
             rows: 6,
@@ -126,8 +164,39 @@ impl LibraryPage {
             picker: None,
             managing_folder: None,
             renaming_folder: false,
+            creating_folder: false,
+            pending_action: None,
+            folder_pick_ids: vec![],
             art: Default::default(),
+            covers: Default::default(),
         }
+    }
+    pub(super) fn shelf_rows(&self, cx: &Cx<Kindlia>) -> usize {
+        let m = cx.app.metrics;
+        let gap = m.section_gap();
+        let mut top = m.header_h() + gap;
+        if !self.discover && !self.history && !self.local && self.shelf.iter().any(|b| b.progress.is_some()) {
+            top += (m.touch as f32 * 2.15) as u32 + gap;
+        }
+        if !self.discover && !self.history && !self.local {
+            top += m.touch + gap;
+            if cx.app.repo.api.signed_in() {
+                top += (m.touch as f32 * 0.92) as u32 + gap;
+            }
+        }
+        let bottom = if self.local || self.return_on_close { 0 } else { m.tab_bar_h() };
+        (cx.height.saturating_sub(top + m.pager_h() + bottom) / m.row_h_cover()).max(1) as usize
+    }
+    pub(super) fn active_folder_title(&self) -> String {
+        if self.active_folder == "all" {
+            return "全部收藏".into();
+        }
+        self.folders
+            .iter()
+            .find(|f| f["id"].as_str() == Some(self.active_folder.as_str()))
+            .and_then(|f| f["title"].as_str())
+            .unwrap_or("收藏夹")
+            .to_owned()
     }
     pub(super) fn active_tip(&self) -> Option<(&'static tips::Tip, bool)> {
         if self.editing {
@@ -141,12 +210,14 @@ impl LibraryPage {
         }
     }
     fn load(&mut self, cx: &mut Cx<Kindlia>, refresh: bool) {
+        let m = cx.app.metrics;
+        let gap = m.section_gap();
         if self.discover {
-            let m = cx.app.metrics;
+            let bar_h = (m.touch as f32 * 0.92).round() as u32;
             let controls = if self.searching {
-                m.option_h()
+                gap + m.touch + gap / 2 + m.option_h() + gap
             } else {
-                m.touch
+                gap + m.touch + gap / 2 + bar_h + gap
             };
             self.rows = (cx.height.saturating_sub(
                 m.header_h()
@@ -177,12 +248,16 @@ impl LibraryPage {
                 move |r, force| r.list(&query, force),
                 move |r| ListResult(generation, r),
             );
+        } else if self.local {
+            let store = repo.store.clone();
+            cx.spawn_local(move || CachedEpubsResult(crate::epub::list_cached(&store)));
         } else {
             let store = repo.store.clone();
             cx.spawn_local(move || ShelfResult(store.shelf()));
             if !self.history && !self.local {
                 if !repo.api.signed_in() {
                     self.folders.clear();
+                    self.favored_items.clear();
                     self.loading = false;
                     self.pages = 1;
                     self.page = 0;
@@ -190,10 +265,79 @@ impl LibraryPage {
                     cx.request_redraw(RefreshHint::Ui);
                     return;
                 }
+                self.rows = self.shelf_rows(cx);
                 let source = self.shelf_source;
+                let folder = self.active_folder.clone();
+                let sort = self.favored_sort;
+                let page = self.page;
+                let size = self.rows;
                 let generation = self.generation;
                 let poster = cx.page_poster();
                 let spawner = cx.spawner();
+                let parse_favored = |v: &serde_json::Value, is_wenku: bool, repo: &crate::repository::Repository| -> Result<(Vec<FavoredBook>, usize), String> {
+                    let pages = v["pageNumber"].as_u64().unwrap_or(1).max(1) as usize;
+                    let mut out = vec![];
+                    for b in v["items"].as_array().ok_or("收藏列表响应格式无效")? {
+                        let title = ["titleZh", "titleJp", "title"]
+                            .iter()
+                            .filter_map(|k| b[*k].as_str())
+                            .find(|s| !s.is_empty())
+                            .unwrap_or("")
+                            .to_owned();
+                        let mut authors = crate::formatting::authors(b);
+                        if !is_wenku {
+                            let key = crate::model::NovelKey {
+                                provider_id: b["providerId"].as_str().unwrap_or("").into(),
+                                novel_id: b["novelId"].as_str().unwrap_or("").into(),
+                            };
+                            if authors.is_empty() {
+                                if let Some(n) = repo.store.read_cache::<crate::model::Novel>("novels", &key) {
+                                    authors = n.authors.into_iter().map(|a| a.name).collect();
+                                }
+                            }
+                            let subtitle = if authors.is_empty() {
+                                key.provider_id.clone()
+                            } else {
+                                authors.join(" / ")
+                            };
+                            out.push(FavoredBook {
+                                key,
+                                title,
+                                subtitle,
+                                badge: crate::formatting::book_badge(b),
+                                cover: crate::covers::DEFAULT_URL.into(),
+                                wenku_id: None,
+                            });
+                        } else {
+                            let id = b["id"].as_str().unwrap_or("").to_owned();
+                            let key = crate::model::NovelKey {
+                                provider_id: "wenku".into(),
+                                novel_id: id.clone(),
+                            };
+                            if authors.is_empty() {
+                                let meta = crate::covers::metadata(repo, &key, false);
+                                if !meta.author.is_empty() {
+                                    authors.push(meta.author);
+                                }
+                            }
+                            let cover = b["cover"]
+                                .as_str()
+                                .filter(|s| !s.is_empty())
+                                .unwrap_or(crate::covers::DEFAULT_URL)
+                                .to_owned();
+                            crate::covers::remember(repo, &key, authors.join(" / "), cover.clone());
+                            out.push(FavoredBook {
+                                key,
+                                title,
+                                subtitle: if authors.is_empty() { "文库轻小说".into() } else { authors.join(" / ") },
+                                badge: crate::formatting::book_badge(b),
+                                cover,
+                                wenku_id: Some(id),
+                            });
+                        }
+                    }
+                    Ok((out, pages))
+                };
                 cx.spawn_local_droppable(move || {
                     let cache = ("folders", repo.api.username());
                     let value: Option<serde_json::Value> = repo.store.read_cache("cloud", &cache);
@@ -206,37 +350,60 @@ impl LibraryPage {
                         .as_array()
                     }) {
                         poster.post(FoldersResult(generation, Ok(folders.clone())));
-                        if repo.offline {
-                            return;
-                        }
                     } else if repo.offline {
                         poster.post(FoldersResult(generation, Err("没有收藏夹缓存".into())));
+                    }
+
+                    let fav_path = if source == 2 {
+                        format!(
+                            "user/favored-wenku/{}?page={page}&pageSize={size}&sort={sort}",
+                            crate::api::encode(&folder)
+                        )
+                    } else {
+                        format!(
+                            "user/favored-web/{}?page={page}&pageSize={size}&sort={sort}&level=0&provider={}",
+                            crate::api::encode(&folder),
+                            crate::api::encode(crate::api::DEFAULT_PROVIDERS)
+                        )
+                    };
+                    let fav_cache = (&fav_path, repo.api.username());
+                    let mut cached_fav_ok = false;
+                    if repo.offline || !refresh {
+                        if let Some(v) = repo.store.read_cache::<serde_json::Value>("cloud", &fav_cache) {
+                            if let Ok(parsed) = parse_favored(&v, source == 2, &repo) {
+                                cached_fav_ok = true;
+                                poster.post(FavoredItemsResult(generation, Ok(parsed)));
+                            }
+                        }
+                    }
+                    if repo.offline {
+                        if !cached_fav_ok {
+                            poster.post(FavoredItemsResult(generation, Err("离线状态，没有缓存此收藏列表".into())));
+                        }
                         return;
                     }
+                    let repo_net = repo.clone();
                     let work = move || {
-                        FoldersResult(
-                            generation,
-                            (|| {
-                                let cache = ("folders", repo.api.username());
-                                let value: serde_json::Value = if repo.offline {
-                                    repo.store
-                                        .read_cache("cloud", &cache)
-                                        .ok_or("没有收藏夹缓存")?
-                                } else {
-                                    let v = repo.api.get("user/favored")?;
-                                    repo.store.write_cache("cloud", &cache, &v)?;
-                                    v
-                                };
-                                value[if source == 2 {
-                                    "favoredWenku"
-                                } else {
-                                    "favoredWeb"
-                                }]
-                                .as_array()
-                                .cloned()
-                                .ok_or_else(|| "收藏夹格式无效".into())
-                            })(),
-                        )
+                        let folders_res = (|| {
+                            let cache = ("folders", repo_net.api.username());
+                            let v: serde_json::Value = repo_net.api.get("user/favored")?;
+                            repo_net.store.write_cache("cloud", &cache, &v)?;
+                            v[if source == 2 {
+                                "favoredWenku"
+                            } else {
+                                "favoredWeb"
+                            }]
+                            .as_array()
+                            .cloned()
+                            .ok_or_else(|| "收藏夹格式无效".into())
+                        })();
+                        poster.post(FoldersResult(generation, folders_res));
+                        let items_res = (|| {
+                            let v: serde_json::Value = repo_net.api.get(&fav_path)?;
+                            repo_net.store.write_cache("cloud", &(&fav_path, repo_net.api.username()), &v)?;
+                            parse_favored(&v, source == 2, &repo_net)
+                        })();
+                        FavoredItemsResult(generation, items_res)
                     };
                     if let Some(spawner) = spawner {
                         spawner.spawn_on(kn_ui::Lane::Net, true, work);
@@ -249,7 +416,11 @@ impl LibraryPage {
 }
 impl Page<Kindlia> for LibraryPage {
     fn ready(&self) -> bool {
-        !self.loading || !self.books.is_empty() || !self.folders.is_empty() || !self.shelf.is_empty()
+        !self.loading
+            || !self.books.is_empty()
+            || !self.folders.is_empty()
+            || !self.shelf.is_empty()
+            || !self.cached_epubs.is_empty()
     }
     fn id(&self) -> PageId {
         PageId(if self.discover {
@@ -267,21 +438,25 @@ impl Page<Kindlia> for LibraryPage {
         })
     }
     fn enter(&mut self, cx: &mut Cx<Kindlia>, _returning: bool) {
+        let m = cx.app.metrics;
+        let gap = m.section_gap();
         if !_returning && !self.local && !self.discover && !self.history {
             self.shelf_source = 1;
+            self.active_folder = "all".into();
+            self.folder_view = false;
         }
         if let Some(q) = cx.app.discover_query.take() {
             self.query = q;
             self.page = 0;
         }
-        let m = cx.app.metrics;
         self.rows = ((cx.height.saturating_sub(
             m.header_h()
-                + m.touch
+                + gap * 3
+                + m.touch * 2
                 + m.tab_bar_h()
                 + m.pager_h()
-                + if !self.discover && !self.history {
-                    (m.touch as f32 * 2.45) as u32 + m.margin
+                + if !self.discover && !self.history && !self.local {
+                    (m.touch as f32 * 2.15) as u32 + gap
                 } else {
                     0
                 },
@@ -334,6 +509,39 @@ impl Page<Kindlia> for LibraryPage {
             }
             Err(m) => m,
         };
+        let msg = match msg.downcast::<CachedEpubsResult>() {
+            Ok(r) => {
+                self.loading = false;
+                self.cached_epubs = r.0;
+                self.pages = self.cached_epubs.len().div_ceil(self.rows).max(1);
+                self.page = self.page.min(self.pages - 1);
+                self.notice = if self.cached_epubs.is_empty() {
+                    "暂无已缓存的 EPUB 书籍".into()
+                } else {
+                    String::new()
+                };
+                cx.request_redraw(RefreshHint::Ui);
+                return;
+            }
+            Err(m) => m,
+        };
+        let msg = match msg.downcast::<DeleteEpubResult>() {
+            Ok(r) => {
+                self.loading = false;
+                match r.0 {
+                    Ok(()) => {
+                        cx.toast("已删除本地 EPUB");
+                        self.load(cx, false);
+                    }
+                    Err(e) => {
+                        self.notice = e;
+                        cx.request_redraw(RefreshHint::Ui);
+                    }
+                }
+                return;
+            }
+            Err(m) => m,
+        };
         let msg = match msg.downcast::<FolderMutation>() {
             Ok(r) => {
                 self.loading = false;
@@ -347,6 +555,18 @@ impl Page<Kindlia> for LibraryPage {
                         cx.request_redraw(RefreshHint::Ui);
                     }
                 }
+                return;
+            }
+            Err(m) => m,
+        };
+        let msg = match msg.downcast::<ExportResult>() {
+            Ok(r) => {
+                self.loading = false;
+                match r.0 {
+                    Ok(name) => cx.toast(&format!("已导出：exports/{name}")),
+                    Err(e) => self.notice = e,
+                }
+                cx.request_redraw(RefreshHint::Ui);
                 return;
             }
             Err(m) => m,
@@ -395,19 +615,80 @@ impl Page<Kindlia> for LibraryPage {
                 if r.0 != self.generation {
                     return;
                 }
-                self.loading = false;
                 match r.1 {
                     Ok(folders) => {
-                        self.pages = folders.len().div_ceil(self.rows).max(1);
-                        self.page = self.page.min(self.pages - 1);
                         self.folders = folders;
-                        self.notice = if self.folders.is_empty() {
-                            "暂无收藏夹".into()
+                        if self.active_folder != "all"
+                            && !self
+                                .folders
+                                .iter()
+                                .any(|f| f["id"].as_str() == Some(self.active_folder.as_str()))
+                        {
+                            self.active_folder = "all".into();
+                        }
+                        if self.folder_view {
+                            self.loading = false;
+                            self.pages = self.folders.len().div_ceil(self.rows).max(1);
+                            self.page = self.page.min(self.pages - 1);
+                            self.notice = if self.folders.is_empty() {
+                                "暂无收藏夹".into()
+                            } else {
+                                String::new()
+                            };
+                        }
+                    }
+                    Err(e) => {
+                        if self.folder_view {
+                            self.loading = false;
+                            self.notice = e;
+                        }
+                    }
+                }
+                cx.request_redraw(RefreshHint::Ui);
+                return;
+            }
+            Err(m) => m,
+        };
+        let msg = match msg.downcast::<FavoredItemsResult>() {
+            Ok(r) => {
+                if r.0 != self.generation {
+                    return;
+                }
+                self.loading = false;
+                match r.1 {
+                    Ok((items, pages)) => {
+                        self.favored_items = items;
+                        self.pages = pages.max(1);
+                        self.page = self.page.min(self.pages - 1);
+                        self.folder_view = false;
+                        self.notice = if self.favored_items.is_empty() {
+                            "该收藏夹暂无书籍".into()
                         } else {
                             String::new()
                         };
                     }
-                    Err(e) => self.notice = e,
+                    Err(e) => {
+                        if !self.folders.is_empty() && cx.app.repo.offline {
+                            self.folder_view = true;
+                            self.pages = self.folders.len().div_ceil(self.rows).max(1);
+                            self.page = self.page.min(self.pages - 1);
+                            self.notice.clear();
+                        } else {
+                            self.favored_items.clear();
+                            self.notice = e;
+                        }
+                    }
+                }
+                cx.request_redraw(RefreshHint::Ui);
+                return;
+            }
+            Err(m) => m,
+        };
+        let msg = match msg.downcast::<CoverResult>() {
+            Ok(r) => {
+                if self.covers.contains_key(&r.0) {
+                    let failed = r.2;
+                    self.covers.finish(r.0, r.1.ok(), failed);
                 }
                 cx.request_redraw(RefreshHint::Ui);
                 return;
@@ -425,15 +706,10 @@ impl Page<Kindlia> for LibraryPage {
                             .into_iter()
                             .filter(|b| b.progress.is_some())
                             .collect()
-                    } else if self.local {
-                        entries
-                            .into_iter()
-                            .filter(|b| matches!(b.key.provider_id.as_str(), "epub" | "local"))
-                            .collect()
                     } else {
                         entries
                     };
-                    if self.local || self.history {
+                    if self.history {
                         self.pages = self.shelf.len().div_ceil(self.rows).max(1);
                         self.page = self.page.min(self.pages - 1);
                         self.notice = if self.shelf.is_empty() {

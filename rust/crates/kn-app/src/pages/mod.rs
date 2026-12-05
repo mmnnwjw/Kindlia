@@ -6,7 +6,6 @@ pub mod comments;
 pub mod detail;
 pub mod filters;
 pub mod formatted;
-pub mod import;
 pub mod library;
 pub mod light;
 pub mod lock;
@@ -62,7 +61,8 @@ pub fn header(cx: &mut Cx<Kindlia>, frame: &mut Bitmap, title: &str, back: bool)
     );
     if back {
         cx.hits
-            .add(HitId(1), Rect::new(0, 0, m.header_h(), m.header_h()));
+            .add(HitId(1), Rect::new(0, 0, m.header_h(), m.header_h()))
+            .no_feedback();
     }
 }
 pub const TAB_BASE: u32 = 900_000;
@@ -98,10 +98,7 @@ pub fn tab_input(
     } else {
         kn_ui::Transition::Root(match i {
             0 => Box::new(library::LibraryPage::shelf()),
-            1 if cx.app.repo.api.signed_in() => {
-                Box::new(cloud::CloudPage::root(cloud::Mode::History))
-            }
-            1 => Box::new(library::LibraryPage::history()),
+            1 => Box::new(cloud::CloudPage::root(cloud::Mode::History)),
             2 => Box::new(library::LibraryPage::discover()),
             _ => Box::new(me::MePage::default()),
         })
@@ -165,18 +162,21 @@ pub fn search_header(cx: &mut Cx<Kindlia>, frame: &mut Bitmap, title: &str, back
         back,
         Some(widgets::HeaderIcon::Search),
     );
-    cx.hits.add(
-        HitId(id),
-        Rect::new(
-            (cx.width - m.header_h()) as i32,
-            0,
-            m.header_h(),
-            m.header_h(),
-        ),
-    );
+    cx.hits
+        .add(
+            HitId(id),
+            Rect::new(
+                (cx.width - m.header_h()) as i32,
+                0,
+                m.header_h(),
+                m.header_h(),
+            ),
+        )
+        .no_feedback();
     if back {
         cx.hits
-            .add(HitId(1), Rect::new(0, 0, m.header_h(), m.header_h()));
+            .add(HitId(1), Rect::new(0, 0, m.header_h(), m.header_h()))
+            .no_feedback();
     }
 }
 /// Keep standalone and edge cells inside the same horizontal content margins.
@@ -309,6 +309,7 @@ pub fn row(
         glyphs: cx.glyphs,
         chain: &cx.app.ui_fonts,
     };
+    let show_chevron = meta == ">";
     widgets::list_row(
         &mut ink,
         frame,
@@ -317,10 +318,121 @@ pub fn row(
         rect,
         title,
         subtitle,
-        meta,
+        if show_chevron { "" } else { meta },
     );
+    if show_chevron {
+        let m = cx.app.metrics;
+        let ch = (m.small * 1.1).round().max(16.0) as u32;
+        let chevron_rect = Rect::new(
+            rect.right() - m.margin as i32 - ch as i32 / 2,
+            rect.y + (rect.h as i32 - ch as i32) / 2,
+            ch,
+            ch,
+        );
+        widgets::chevron_right(frame, chevron_rect, m.scale, cx.theme.muted);
+    }
     if let Some(id) = id {
         cx.hits.add(HitId(id), rect);
+    }
+}
+pub fn select_button(
+    cx: &mut Cx<Kindlia>,
+    frame: &mut Bitmap,
+    rect: Rect,
+    label: &str,
+    id: u32,
+    enabled: bool,
+) {
+    let m = cx.app.metrics;
+    let r = control_rect(cx.width, m.margin, rect);
+    let mut ink = Ink {
+        fonts: cx.fonts,
+        glyphs: cx.glyphs,
+        chain: &cx.app.ui_fonts,
+    };
+    widgets::select_button(&mut ink, frame, &cx.theme, &m, r, label, enabled);
+    cx.hits.add(HitId(id), r).rounded(m.radius).enabled(enabled);
+}
+pub fn search_bar(
+    cx: &mut Cx<Kindlia>,
+    frame: &mut Bitmap,
+    rect: Rect,
+    query: &str,
+    placeholder: &str,
+    bar_id: u32,
+    clear_id: u32,
+) {
+    let m = cx.app.metrics;
+    let r = control_rect(cx.width, m.margin, rect);
+    let mut ink = Ink {
+        fonts: cx.fonts,
+        glyphs: cx.glyphs,
+        chain: &cx.app.ui_fonts,
+    };
+    widgets::search_bar(
+        &mut ink,
+        frame,
+        cx.hits,
+        &cx.theme,
+        &m,
+        r,
+        query,
+        placeholder,
+        HitId(bar_id),
+        HitId(clear_id),
+    );
+}
+pub fn draw_search_history(
+    cx: &mut Cx<Kindlia>,
+    frame: &mut Bitmap,
+    area: Rect,
+    history: &[String],
+    item_base: u32,
+    clear_id: u32,
+) {
+    if history.is_empty() || area.h < cx.app.metrics.touch {
+        return;
+    }
+    let m = cx.app.metrics;
+    let side = m.margin as i32;
+    let mut ink = Ink {
+        fonts: cx.fonts,
+        glyphs: cx.glyphs,
+        chain: &cx.app.ui_fonts,
+    };
+    let head_h = (m.small * 1.6).round() as i32;
+    ink.text(frame, side, area.y, "最近搜索", m.small, cx.theme.muted);
+    let clear_w = (ink.width("清空", m.small).ceil() as i32 + side).max(m.touch as i32);
+    let clear_r = Rect::new(
+        area.right() - side - clear_w,
+        area.y - 4,
+        clear_w as u32,
+        head_h as u32 + 8,
+    );
+    ink.text_centered(frame, clear_r, "清空", m.small, cx.theme.muted);
+    cx.hits.add(HitId(clear_id), clear_r).rounded(m.radius);
+
+    let chip_h = (m.touch as f32 * 0.78).round() as i32;
+    let gap = (m.margin / 3).max(8) as i32;
+    let pad = (m.margin / 2).max(14) as i32;
+    let mut x = side;
+    let mut y = area.y + head_h + gap / 2;
+    let max_x = area.right() - side;
+    for (i, term) in history.iter().take(8).enumerate() {
+        let label = ink.fit(term, m.small, (max_x - side - pad * 2).max(40) as f32);
+        let cw = (ink.width(&label, m.small).ceil() as i32 + pad * 2).min(max_x - side);
+        if x + cw > max_x && x > side {
+            x = side;
+            y += chip_h + gap;
+        }
+        if y + chip_h > area.bottom() {
+            break;
+        }
+        let chip = Rect::new(x, y, cw.max(m.touch as i32 / 2) as u32, chip_h as u32);
+        frame.rounded_rect(chip, chip_h as u32 / 2, Some(cx.theme.light), None, 0);
+        ink.text_centered(frame, chip, &label, m.small, cx.theme.foreground);
+        cx.hits.add(HitId(item_base + i as u32), chip).rounded(chip_h as u32 / 2);
+        x += chip.w as i32 + gap;
     }
 }
 pub fn pager(cx: &mut Cx<Kindlia>, frame: &mut Bitmap, page: usize, pages: usize, bottom: u32) {

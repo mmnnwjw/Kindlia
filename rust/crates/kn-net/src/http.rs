@@ -208,6 +208,18 @@ pub fn download_resumable_headers(
     tls: Arc<ClientConfig>,
     headers: &[(&str, String)],
 ) -> Result<Vec<u8>, NetError> {
+    download_resumable_headers_with_progress(url, limit, timeout, tls, headers, &mut |_, _| true)
+}
+
+/// 支持断点续传与字节进度回调的下载。
+pub fn download_resumable_headers_with_progress(
+    url: &str,
+    limit: usize,
+    timeout: Duration,
+    tls: Arc<ClientConfig>,
+    headers: &[(&str, String)],
+    progress: &mut dyn FnMut(usize, Option<usize>) -> bool,
+) -> Result<Vec<u8>, NetError> {
     let (credential_origin, _) = split_url(url)?;
     for (name, value) in headers {
         if !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
@@ -266,7 +278,16 @@ pub fn download_resumable_headers(
             continue;
         }
         let mut partial = None;
-        let result = read_response_capture(&mut stream, limit, &mut |_, _| true, &mut partial);
+        let base_offset = bytes.len();
+        let result = read_response_capture(
+            &mut stream,
+            limit,
+            &mut |received, content_len| {
+                let total = expected_total.or_else(|| content_len.map(|c| base_offset + c));
+                progress(base_offset + received, total)
+            },
+            &mut partial,
+        );
         let complete = result.is_ok();
         let response = match result {
             Ok((status, headers, body)) => HttpResponse {

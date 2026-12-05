@@ -65,47 +65,77 @@ pub fn render(
         ink.text(frame, info_x, y, &line, m.title, theme.foreground);
         y += (m.title * 1.3) as i32;
     }
-    let author = ink.fit(
-        if detail.author.is_empty() {
-            "未知作者"
-        } else {
-            detail.author
-        },
-        m.small,
-        info_w,
-    );
-    ink.text(frame, info_x, y, &author, m.small, theme.foreground);
+    let author_text = if detail.author.is_empty() {
+        "未知作者".into()
+    } else {
+        format!("{} ›", detail.author)
+    };
+    let author = ink.fit(&author_text, m.small, info_w);
+    let author_w = ink.text(frame, info_x, y, &author, m.small, theme.foreground);
     if !detail.author.is_empty() {
-        cx.hits.add(HitId(19),Rect::new(info_x,y,info_w.max(1.) as u32,(m.small*1.5) as u32));
+        cx.hits
+            .add(
+                HitId(19),
+                Rect::new(
+                    info_x,
+                    y,
+                    (author_w.ceil() as u32)
+                        .max(m.touch)
+                        .min(info_w.max(1.) as u32),
+                    (m.small * 1.5) as u32,
+                ),
+            )
+            .no_feedback();
     }
     y += (m.small * 1.5) as i32;
-    for text in detail.meta.iter().take(4) {
-        if text.starts_with("标签：") && text != "标签：" {
-            cx.hits.add(
-                HitId(18),
-                Rect::new(info_x, y, info_w.max(1.) as u32, (m.small * 1.5) as u32),
-            );
+    for raw in detail.meta.iter().take(4) {
+        let is_tags = raw.starts_with("标签：") && raw != "标签：";
+        let shown = if is_tags {
+            format!("{raw} ›")
+        } else {
+            raw.clone()
+        };
+        let text = ink.fit(&shown, m.small, info_w);
+        let tw = ink.text(frame, info_x, y, &text, m.small, theme.muted);
+        if is_tags {
+            cx.hits
+                .add(
+                    HitId(18),
+                    Rect::new(
+                        info_x,
+                        y,
+                        (tw.ceil() as u32).max(m.touch).min(info_w.max(1.) as u32),
+                        (m.small * 1.5) as u32,
+                    ),
+                )
+                .no_feedback();
         }
-        let text = ink.fit(text, m.small, info_w);
-        ink.text(frame, info_x, y, &text, m.small, theme.muted);
         y += (m.small * 1.5) as i32;
     }
     let gap = side / 3;
     let btn_h = m.touch as i32;
     let bottom_y = cx.height as i32 - btn_h - side / 2;
     let status_y = bottom_y - side / 3;
-    let intro_y = (r.bottom() + side / 2).max(y + side / 2);
+    let intro_y = (r.bottom() + m.section_gap() as i32).max(y + m.section_gap() as i32);
     ink.text(frame, side, intro_y, "简介", m.body, theme.foreground);
-    let mut iy = intro_y + (m.body * 1.4) as i32;
+    let mut iy = intro_y + (m.body * 1.45) as i32;
     let line_h = (m.small * 1.4) as i32;
     let max_lines = ((status_y - side / 2 - iy) / line_h).max(0) as usize;
-    for line in wrap_plain(
-        detail.intro,
-        &ink,
-        m.small,
-        (cx.width - 2 * m.margin) as f32,
-        max_lines,
-    ) {
+    let intro_w = (cx.width - 2 * m.margin) as f32;
+    let probe = wrap_plain(detail.intro, &ink, m.small, intro_w, max_lines.saturating_add(1));
+    if probe.len() > max_lines && !detail.intro.trim().is_empty() {
+        let cue = "展开全文 ›";
+        let cw = ink.width(cue, m.small).ceil() as i32;
+        ink.text(
+            frame,
+            cx.width as i32 - side - cw,
+            intro_y + ((m.body - m.small) * 0.5).max(0.0) as i32,
+            cue,
+            m.small,
+            theme.muted,
+        );
+    }
+    for line in wrap_plain(detail.intro, &ink, m.small, intro_w, max_lines) {
         ink.text(frame, side, iy, &line, m.small, theme.muted);
         iy += line_h;
     }

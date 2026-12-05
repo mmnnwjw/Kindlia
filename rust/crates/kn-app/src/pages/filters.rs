@@ -52,7 +52,18 @@ impl Page<Kindlia> for FilterPage {
         header(cx, f, "搜索与筛选", true);
         let m = cx.app.metrics;
         let w = cx.width;
-        let y = m.header_h();
+        let side = m.margin as i32;
+        let gap = (m.margin / 3).max(8) as i32;
+        let mut y = (m.header_h() + m.section_gap()) as i32;
+        label(
+            cx,
+            f,
+            Rect::new(side, y, w - 2 * m.margin, (m.small * 1.4) as u32),
+            "来源站点",
+            false,
+        );
+        y += (m.small * 1.6) as i32;
+        let col_w = (w as i32 - 2 * side - gap) / 2;
         for (i, name) in [
             "syosetu",
             "kakuyomu",
@@ -64,13 +75,15 @@ impl Page<Kindlia> for FilterPage {
         .iter()
         .enumerate()
         {
+            let col = i as i32 % 2;
+            let row_idx = i as i32 / 2;
             selected_button(
                 cx,
                 f,
                 Rect::new(
-                    (i as u32 % 2 * w / 2) as i32,
-                    (y + i as u32 / 2 * m.touch) as i32,
-                    w / 2,
+                    side + col * (col_w + gap),
+                    y + row_idx * (m.touch as i32 + gap / 2),
+                    col_w as u32,
                     m.touch,
                 ),
                 &format!(
@@ -85,48 +98,61 @@ impl Page<Kindlia> for FilterPage {
                 self.providers & (1 << i) != 0,
             );
         }
+        y += 3 * (m.touch as i32 + gap / 2) + m.section_gap() as i32;
         let labels = [
-            format!(
-                "类型：{}",
-                ["全部", "连载中", "已完结", "短篇"][self.query.novel_type as usize]
+            (
+                "类型",
+                ["全部", "连载中", "已完结", "短篇"][self.query.novel_type as usize],
             ),
-            format!(
-                "分级：{}",
-                ["全部", "一般向", "R18"][self.query.level.min(2) as usize]
+            (
+                "分级",
+                ["全部", "一般向", "R18"][self.query.level.min(2) as usize],
             ),
-            format!(
-                "翻译：{}",
-                ["全部", "GPT", "Sakura"][self.query.translate as usize]
+            (
+                "翻译",
+                ["全部", "GPT", "Sakura"][self.query.translate as usize],
             ),
-            format!(
-                "排序：{}",
-                ["更新", "点击", "相关"][self.query.sort as usize]
-            ),
+            ("排序", ["更新", "点击", "相关"][self.query.sort as usize]),
         ];
-        for (i, t) in labels.iter().enumerate() {
+        for (i, (title, val)) in labels.iter().enumerate() {
             row(
                 cx,
                 f,
-                Rect::new(
-                    0,
-                    (y + m.touch * 3 + i as u32 * m.row_h()) as i32,
-                    w,
-                    m.row_h(),
-                ),
-                t,
+                Rect::new(0, y + i as i32 * m.row_h() as i32, w, m.row_h()),
+                &format!("{title}：{val}"),
                 "点按选择",
-                "",
+                ">",
                 Some(40 + i as u32),
             );
         }
+        let btn_y = cx.height.saturating_sub(m.touch + m.margin / 2) as i32;
+        let inner_w = w as i32 - 2 * side;
+        let reset_w = (inner_w - gap) / 3;
+        let apply_w = inner_w - gap - reset_w;
         button(
             cx,
             f,
-            Rect::new(0, cx.height.saturating_sub(m.touch) as i32, w, m.touch),
-            "应用筛选",
-            10,
+            Rect::new(side, btn_y, reset_w as u32, m.touch),
+            "重置",
+            11,
             true,
         );
+        let apply_r = Rect::new(side + reset_w + gap, btn_y, apply_w as u32, m.touch);
+        let mut ink = Ink {
+            fonts: cx.fonts,
+            glyphs: cx.glyphs,
+            chain: &cx.app.ui_fonts,
+        };
+        widgets::button(
+            &mut ink,
+            f,
+            &cx.theme,
+            &m,
+            apply_r,
+            "应用筛选",
+            kn_ui::widgets::ButtonStyle::Primary,
+        );
+        cx.hits.add(kn_ui::HitId(10), apply_r).rounded(m.radius);
     }
     fn on_input(&mut self, cx: &mut Cx<Kindlia>, e: &InputEvent) -> Transition<Kindlia> {
         // 按下反馈由运行时负责；等完整手势再修改页面，避免按下/抬起各整页刷新一次。
@@ -155,6 +181,30 @@ impl Page<Kindlia> for FilterPage {
         }
         match hit(cx, e) {
             Some(1) => return Transition::Back,
+            Some(11) => {
+                let saved_q = self.query.query.clone();
+                self.query = ListQuery {
+                    query: saved_q,
+                    ..ListQuery::default()
+                };
+                self.providers = [
+                    "syosetu",
+                    "kakuyomu",
+                    "hameln",
+                    "pixiv",
+                    "alphapolis",
+                    "novelup",
+                ]
+                .iter()
+                .enumerate()
+                .fold(0, |v, (i, p)| {
+                    if self.query.provider.split(',').any(|s| s == *p) {
+                        v | (1 << i)
+                    } else {
+                        v
+                    }
+                });
+            }
             Some(10) => {
                 self.query.provider = [
                     "syosetu",

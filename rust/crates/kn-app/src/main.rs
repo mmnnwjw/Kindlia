@@ -192,13 +192,49 @@ fn preview(
     let _ = headless.frame();
     headless.settle(Duration::from_secs(3));
     let (frame, _) = headless.frame();
-    use std::io::Write;
-    let mut file = std::fs::File::create(output).map_err(|e| e.to_string())?;
-    write!(file, "P5\n{} {}\n255\n", frame.width(), frame.height()).map_err(|e| e.to_string())?;
-    for y in 0..frame.height() {
-        file.write_all(frame.row(y)).map_err(|e| e.to_string())?;
+    if output.to_ascii_lowercase().ends_with(".png") {
+        let mut file = std::io::BufWriter::new(std::fs::File::create(output).map_err(|e| e.to_string())?);
+        frame.write_png(&mut file).map_err(|e| e.to_string())?;
+        use std::io::Write;
+        file.flush().map_err(|e| e.to_string())?;
+    } else {
+        use std::io::Write;
+        let mut file = std::fs::File::create(output).map_err(|e| e.to_string())?;
+        write!(file, "P5\n{} {}\n255\n", frame.width(), frame.height())
+            .map_err(|e| e.to_string())?;
+        for y in 0..frame.height() {
+            file.write_all(frame.row(y)).map_err(|e| e.to_string())?;
+        }
     }
     Ok(())
+}
+
+/// 默认普通 UI 波形: 黑白 REAGL 机型走 REAGL (硬件残影抑制、无闪屏、不降级为 DU);
+/// 彩屏与不支持 REAGL 的旧机型用 GL16 (避免 CFA 下 AUTO 选出局部闪刷或 GLR16 警告)。
+fn default_ui_waveform(info: &kn_platform::DeviceInfo) -> kn_platform::Waveform {
+    if info.supports_reagl && info.bytes_per_pixel == 1 {
+        kn_platform::Waveform::Reagl
+    } else {
+        kn_platform::Waveform::Gl16
+    }
+}
+
+/// 允许通过 `KN_UI_WFM=reagl|auto|gl16|gc16` 在设备上做对比测试, 未设置或无效时回退默认策略。
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn ui_waveform_for(info: &kn_platform::DeviceInfo) -> kn_platform::Waveform {
+    match std::env::var("KN_UI_WFM")
+        .ok()
+        .as_deref()
+        .map(str::trim)
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("reagl") => kn_platform::Waveform::Reagl,
+        Some("auto") => kn_platform::Waveform::Auto,
+        Some("gl16") => kn_platform::Waveform::Gl16,
+        Some("gc16") => kn_platform::Waveform::Gc16,
+        _ => default_ui_waveform(info),
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -242,11 +278,7 @@ fn device(root: std::path::PathBuf, config: Config) -> Result<(), String> {
         } else {
             kn_ui::UiRefreshMode::Smooth
         },
-        ui_waveform: if info.is_mtk && info.bytes_per_pixel == 1 {
-            kn_platform::Waveform::Auto
-        } else {
-            kn_platform::Waveform::Gc16
-        },
+        ui_waveform: ui_waveform_for(&info),
         ..Default::default()
     };
     kn_ui::run(
@@ -266,6 +298,20 @@ fn device(_root: std::path::PathBuf, _config: Config) -> Result<(), String> {
 
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
+    #[cfg(target_os = "linux")]
+    if args.len() == 3 && matches!(args[1].as_str(), "--hide-titlebar" | "--restore-titlebar") {
+        let path = std::path::Path::new(&args[2]);
+        let result = if args[1] == "--hide-titlebar" {
+            kn_platform::titlebar::hide(path)
+        } else {
+            kn_platform::titlebar::restore(path)
+        };
+        if let Err(e) = result {
+            eprintln!("[titlebar] {} failed: {e}", args[1]);
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     if args.iter().any(|s| s == "--refresh-display") {
         kn_platform::display::refresh_system_screen().map_err(|e| e.to_string())?;
         return Ok(());
@@ -347,5 +393,57 @@ fn main() {
     if let Err(e) = run() {
         eprintln!("[kindlia] {e}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::default_ui_waveform;
+    use kn_platform::{DeviceInfo, Waveform};
+
+    #[test]
+    fn default_ui_waveform_selects_reagl_for_bw_reagl_and_gl16_for_color_or_legacy() {
+        let base = DeviceInfo {
+            bytes_per_pixel: 1,
+            supports_reagl: true,
+            ..DeviceInfo::default()
+        };
+        assert_eq!(
+            default_ui_waveform(&DeviceInfo {
+                is_mtk: true,
+                ..base.clone()
+            }),
+            Waveform::Reagl
+        );
+        assert_eq!(
+            default_ui_waveform(&DeviceInfo {
+                is_mtk: false,
+                ..base.clone()
+            }),
+            Waveform::Reagl
+        );
+        assert_eq!(
+            default_ui_waveform(&DeviceInfo {
+                is_mtk: true,
+                bytes_per_pixel: 3,
+                ..base.clone()
+            }),
+            Waveform::Gl16
+        );
+        assert_eq!(
+            default_ui_waveform(&DeviceInfo {
+                is_mtk: true,
+                bytes_per_pixel: 4,
+                ..base.clone()
+            }),
+            Waveform::Gl16
+        );
+        assert_eq!(
+            default_ui_waveform(&DeviceInfo {
+                supports_reagl: false,
+                ..base
+            }),
+            Waveform::Gl16
+        );
     }
 }

@@ -34,6 +34,76 @@ macro_rules! skip_if_missing {
 }
 
 #[test]
+fn reader_weight_changes_ink_without_changing_advance_or_cache() {
+    use kn_render::{Bitmap, Synth};
+    let font_path = skip_if_missing!(find_system_cjk_font(), "no system CJK font on this host");
+    let mut fonts = FontStore::new();
+    let font = fonts.load_file(&font_path).unwrap();
+    let style = TextStyle {
+        fonts: &[font],
+        size_px: 48.0,
+    };
+    let mut cache = GlyphCache::new(1 << 20);
+    for (background, foreground) in [(255, 0), (0, 255)] {
+        for bold in [false, true] {
+            let mut previous = 0;
+            let mut expected_width = None;
+            let mut original = None;
+            for weight in -4..=4 {
+                let mut frame = Bitmap::new(240, 90, background);
+                let width = cache.draw_text_synth(
+                    &fonts,
+                    &mut frame,
+                    10.0,
+                    60.0,
+                    "测试",
+                    &style,
+                    foreground,
+                    Synth {
+                        bold,
+                        weight,
+                        ..Synth::default()
+                    },
+                );
+                if let Some(w) = expected_width {
+                    assert_eq!(width, w);
+                } else {
+                    expected_width = Some(width);
+                }
+                let ink: u64 = frame
+                    .data()
+                    .iter()
+                    .map(|&p| p.abs_diff(background) as u64)
+                    .sum();
+                assert!(
+                    ink > previous,
+                    "weight={weight}, bold={bold}, ink={ink}, previous={previous}"
+                );
+                previous = ink;
+                if weight == 0 {
+                    original = Some(frame);
+                }
+            }
+            let mut frame = Bitmap::new(240, 90, background);
+            cache.draw_text_synth(
+                &fonts,
+                &mut frame,
+                10.0,
+                60.0,
+                "测试",
+                &style,
+                foreground,
+                Synth {
+                    bold,
+                    ..Synth::default()
+                },
+            );
+            assert_eq!(frame.data(), original.unwrap().data());
+        }
+    }
+}
+
+#[test]
 fn has_char_and_pick_font_fallback_order() {
     let font_path = skip_if_missing!(find_system_cjk_font(), "no system CJK font on this host");
     let mut store = FontStore::new();
@@ -283,7 +353,9 @@ fn fit_matches_prefix_measurement() {
                     if expected.is_empty() || store.measure(&candidate, &style) <= width { expected = candidate; break; }
                 }
             }
-            assert_eq!(store.fit(text, &style, width), expected, "{text:?}, {width}");
+            let (fitted, width_px) = store.fit_width(text, &style, width);
+            assert_eq!(fitted, expected, "{text:?}, {width}");
+            assert!((width_px - store.measure(&fitted, &style)).abs() < 1e-3, "{fitted:?}");
         }
     }
 }

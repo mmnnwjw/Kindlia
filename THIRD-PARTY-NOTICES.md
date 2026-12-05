@@ -1,7 +1,7 @@
 # Third-party notices
 
 Kindlia is derived from [KinNovel](https://github.com/mmnnwjw/KinNovel) at
-`4bcfee767ba0ae3f154c189646d406951bb61f89`. Original code attribution and license
+`85d048e004c9ca268a3269c9bc19d164250d1209`. Original code attribution and license
 notices are retained. Kindlia is distributed under GPL-3.0-or-later; see LICENSE.
 The original upstream notice is preserved in
 [docs/UPSTREAM-THIRD-PARTY-NOTICES.md](docs/UPSTREAM-THIRD-PARTY-NOTICES.md).
@@ -29,7 +29,7 @@ Kindlia are not implied to be distributed here.
 
 The AutoNovel protocol was checked against
 https://github.com/auto-novel/auto-novel at
-`ce6fcb3c49675097d78b1d87b06eb8390c7db963` (GPL-3.0). Novel text and illustrations
+`d17b79b6d8f911a422a139429661b86b370c558d` (GPL-3.0). Novel text and illustrations
 remain the property of their respective rights holders and are not shipped here.
 
 ## Resolved Rust dependencies

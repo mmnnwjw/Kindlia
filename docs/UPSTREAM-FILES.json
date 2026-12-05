@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/mmnnwjw/KinNovel",
-  "commit": "4bcfee767ba0ae3f154c189646d406951bb61f89",
+  "commit": "f148e62fccec7be76f193c581cdd1b2df584aaad",
   "native": [
     {
       "name": "FBInk",
@@ -16,7 +16,7 @@
   "files": [
     {
       "path": ".gitignore",
-      "source_sha256": "813e54049b061ea1dc9b4194798ff41c8e0d0ebbe1c9d5ae4399884f46d8718b",
+      "source_sha256": "a82ef7d7390d892011953d168ab7aa16385261cd0fe549a7edb1b7498ad5e35c",
       "current_sha256": "084b2226c4b764987a064731f2150ca3f1dd3e35cbf5de7f99ee8ec83b8de6e5",
       "modified": true
     },
@@ -29,13 +29,13 @@
     {
       "path": "THIRD-PARTY-NOTICES.md",
       "source_sha256": "d8a5941d13ef6aae4ae43c69f2d76f54c6a7ba2e097b56fcebbe776938b88339",
-      "current_sha256": "3d3be349a3e26f490920bd90124a2d70347d9941ba15d28eaf95ebd97dc97dce",
+      "current_sha256": "deb66bbaccefe65acfa4081132a9da98790bf369641e1640886a95d8e26fc208",
       "modified": true
     },
     {
       "path": "config.xml",
-      "source_sha256": "2d9c908152bf79a1ac52f854b8fe748be6e0bc07a8d92c6c17eaedefaef6f612",
-      "current_sha256": "d3731779e5e3b4c899170a7fad7a4bbbaec6b2f8d27419bb4eddf4145b10b0aa",
+      "source_sha256": "8db3149119ed4218be1aa2721d350f2d09812557a17ec62456d6b11e1edd667b",
+      "current_sha256": "7d285acd3289a6b76cbc1beb00c413e4a120a888c10781bfff22b1ac3822d6aa",
       "modified": true
     },
     {
@@ -58,26 +58,26 @@
     },
     {
       "path": "rust/Cargo.lock",
-      "source_sha256": "4c943e88c9667d122e2788bff92c71305cd2c79cd78145e63551b117b3de31a2",
-      "current_sha256": "156aa3f916c660273d047079d7bd824cf2e82846a51b19a3f0ec20adfd986f7e",
+      "source_sha256": "8989a5fef6617c5c7f4628d95c408ca9b515743b089fc6188c687944303da555",
+      "current_sha256": "8b22d6f8e9c324c5c7b583c59a316fb6771f38d0884bc64968d28ff26fb37b7f",
       "modified": true
     },
     {
       "path": "rust/Cargo.toml",
-      "source_sha256": "80cf1358dfbc0ca033c0ff7465cdfc107dc5a385f56d0656c332361fee2dc047",
-      "current_sha256": "009f87a800b525e929691acdcfca070e0de8ae4b81d17735bfa38e867e1562cc",
+      "source_sha256": "6ad1a4912ddb508d3717d7bc0630fac0b0cc63febc3dc96896d92316a4081d90",
+      "current_sha256": "97bf441e1a836969e8d550ce96b030e4008392a025664dfb30c4ed85122aa8cd",
       "modified": true
     },
     {
       "path": "rust/DESIGN.md",
-      "source_sha256": "38a7cc3bec5301bd8a9ccdef28d76449ebe9eaacafdbe49c2a3b8854b564cc7a",
+      "source_sha256": "88d96a623eee8f4641356af671f619a6f387d2a5a800b994504e394661d7a757",
       "current_sha256": "38a7cc3bec5301bd8a9ccdef28d76449ebe9eaacafdbe49c2a3b8854b564cc7a",
-      "modified": false
+      "modified": true
     },
     {
       "path": "rust/UI-DESIGN.md",
-      "source_sha256": "bfa57eb19a2683724cd832fb0ca3031177740e209253d0d6d51be523ef40e542",
-      "current_sha256": "d49c4725b4112c8898bf68c7ceea7ea9bb08370d48c22038dd475f113e34e1fc",
+      "source_sha256": "67dae31d9ea5ccdcc7b1a50b5c38db3264c91e6d84b47e97de7a93a02874969f",
+      "current_sha256": "2d81f11e2f75fd3063aea2b4ca184ba76a857e53dd3a99405f2dc3d4f963ff73",
       "modified": true
     },
     {
@@ -124,8 +124,8 @@
     },
     {
       "path": "rust/crates/kn-app/src/api.rs",
-      "source_sha256": "733e19795483d298bd0235555dfb55145128d17c2854c3903e3ff133ec4e6fdd",
-      "current_sha256": "1809e21afd6be4943e6c0de0b23edf74cdc6742640352a3e320297dba855590d",
+      "source_sha256": "6e48499560ac9a0866f9558241eef585da9557df036a5d259f2ffa94f82f0762",
+      "current_sha256": "33b786bc499c3120069626ce1c1ff7f5a931e04a3d68c53ff936fc732b2bde5f",
       "modified": true
     },
     {
@@ -142,20 +142,20 @@
     },
     {
       "path": "rust/crates/kn-app/src/main.rs",
-      "source_sha256": "b72e3a3528e3ae84e54dbf89fa3ce252d08d3f187f27ee160279627c75ff9cd9",
-      "current_sha256": "80216223a5f438cc2e8fc607bbbdd732c2f98b39e811e807a42027d95a1d910b",
+      "source_sha256": "9d2801c58fc0fa4f26b0aeee38bde93637265dec8a7a2281a42186869f101883",
+      "current_sha256": "b82ddca0065831529660bdfb6ad8fd1b181fd5720cef1b15bf3f6d8b241afaa8",
       "modified": true
     },
     {
       "path": "rust/crates/kn-app/src/pages/book.rs",
-      "source_sha256": "bbb81c40bffed3075a303e7e88f4cb52dd33d4a828e06e1d7cf12d6fda7dc119",
-      "current_sha256": "479628f353c109eea4f21d764dc2cb3189715c7a8e2c3276e8cc68c41193e2b9",
+      "source_sha256": "2962b3d4571fef94cd6d3a1775fc1fef7f8f3646b8f280732060158700feaf4f",
+      "current_sha256": "68050fd2e6b7bfdaf3477b28c06871108acafaf311ea71f2f3b3d91e557a3247",
       "modified": true
     },
     {
       "path": "rust/crates/kn-app/src/pages/comments.rs",
-      "source_sha256": "8193dc8c727ef92bb6be821eaa1d4806908379fcfc34c20bffa34910fb4b8308",
-      "current_sha256": "3bf13ad51c14b42befb389cf374f35a6e4ea9f4a627ffe4a3e73bc027fb57f53",
+      "source_sha256": "251ba6718ac71077e1d65b14282c33eec908705ab56098aacec8bb0f730a6f6b",
+      "current_sha256": "b74bc9e3a9dc62f0dbcbd560e0d1625ca57105b356e1cbb19ba7228db44efc4c",
       "modified": true
     },
     {
@@ -172,62 +172,68 @@
     },
     {
       "path": "rust/crates/kn-app/src/pages/lock.rs",
-      "source_sha256": "0d28572d8b12b5b907849ae2d6fee0e9038883ea587fdae4119178ed2e5c3f19",
+      "source_sha256": "f133b82edcd656a4d725a911fbed54eba2ee0f40b6b0c7dc46670d9ab73a316f",
       "current_sha256": "422ab6b0f0dabdc28527cad79bd3a6fb401597e68a8f156753f30cc437cf484e",
       "modified": true
     },
     {
       "path": "rust/crates/kn-app/src/pages/login.rs",
-      "source_sha256": "d9876c892bb543deb1cbbac04518673dd86479407271963a77d87333e531beb4",
+      "source_sha256": "f7fd3737c8125f5a52f774775e4a4813e4c059222ff62fa1460212109dde33ac",
       "current_sha256": "6ae0ccee5e9ce257e847d4394278494fcece8f764f1c1538603b757d86a5668d",
       "modified": true
     },
     {
       "path": "rust/crates/kn-app/src/pages/me.rs",
-      "source_sha256": "4e7a040e3c35090bad3a5f8b6d1d8178050364f86d7f7afe29f1292a7f3fa49e",
-      "current_sha256": "4725a752cd5e0b2de19641105c8782406b94d93204600dd96505389833b9d069",
+      "source_sha256": "b8e3b36c66a94956d911c70ba9ac4796921aeb3a8481d251ffde68f78a8eabbc",
+      "current_sha256": "78b8ef2add1802b5c9583c8c6714a3459cb13d0163b046e2d0c3ed5f18b13736",
       "modified": true
     },
     {
       "path": "rust/crates/kn-app/src/pages/mod.rs",
-      "source_sha256": "50af0f889278292eaea0c2af6a8c2f59b07ee24924d05f1eb447e7dd4223479a",
-      "current_sha256": "9baac3fa68cc143017f85eb8a38208230dfd10ea71e0a5a30e112effdcc493c3",
+      "source_sha256": "fc6dbaf238137fc78e919ae3ad8ef8974a2be15d26563e16164e6ed0eaea8606",
+      "current_sha256": "bd104a3b22f955b0719a5bbb3459a65d04f04be8740133f15bde9a427af4f7e8",
       "modified": true
     },
     {
       "path": "rust/crates/kn-app/src/pages/reader.rs",
-      "source_sha256": "003d29552862145619df97e6a518606c8f977e5c5094a63b843edee8672c260a",
-      "current_sha256": "8abe1b7217102521f1dd69894a3f73c6f82df6730b0939163bba9dddc51fd6ab",
+      "source_sha256": "26c5687fe42d4c671aece409f04d227a38d597828e6cef76d1369add29963597",
+      "current_sha256": "acb70e31945528dfd8673b01dd9fd247e4f35806e323f0a62d97717227235805",
       "modified": true
     },
     {
       "path": "rust/crates/kn-app/src/pages/settings.rs",
-      "source_sha256": "d0bdf539f84002ed0bd337c5e2837727b0ec0e9df502248f53b2fa132c1e6460",
-      "current_sha256": "bd171258db5e28028d93b7c351b855c7f04c3aa75aacd3648dfc8ce9e232addf",
+      "source_sha256": "a4acfe3d83beee80b65b4f30655017383549662ffade70ca1c1f5e9840bd0b71",
+      "current_sha256": "846ebcd654a38a472d20adf2d42b4c74af0005e65c489f9554cc070a43fea5fc",
       "modified": true
     },
     {
       "path": "rust/crates/kn-app/src/pages/stats.rs",
-      "source_sha256": "b475589d9ecbf0a68c5ab03fe6b480ad2e1794606b114767a5aca5bff73006e7",
+      "source_sha256": "c2e379ab9131081b67779476e05b30595fcce03870b78df45fe69e2cf27633e2",
       "current_sha256": "8e2a254603b51c9e8ab6c4e85870d32e568b89f534e20945646969bc46da9993",
       "modified": true
     },
     {
       "path": "rust/crates/kn-app/src/pages/storage.rs",
-      "source_sha256": "7a1bb0f2ce2aed2d8d069b75bbd8bf9b124d40b13c934580f067360e003f9b66",
-      "current_sha256": "69263cff352c59d4774dfbef2d1da10e1d276efba00bcc20fe0c1c68c1292c4b",
+      "source_sha256": "66b45e38aa79e4e749a451cc655dd1ef995b04d6e6a7710e8c4217dfebb88e4c",
+      "current_sha256": "8608759b52fd48b06a1718efd268f01efef5cf23c0da61ef0692e827c188030e",
       "modified": true
     },
     {
       "path": "rust/crates/kn-app/src/pages/tips.rs",
-      "source_sha256": "60bdda502ab22c0bdb18aa42e0cdb053a9f089ab55f9e3fd1934c3b73658f3db",
-      "current_sha256": "0cd14d5d0d27440a74d5ff201ead704c8141e50a6d270dbd7633cd76b02a7e72",
+      "source_sha256": "98fadc8287a62e9604e4096ec8a89f226892733f6897f4bca285155780d7106d",
+      "current_sha256": "3b4789659820f034f7a2d97cad999aba116e6fa744abb8ad458753b72777d67f",
       "modified": true
     },
     {
       "path": "rust/crates/kn-app/src/pages/update.rs",
-      "source_sha256": "3d109061f873a442bb4b3d304db2bf718a4ed59c8c38db987e2d8f04f90700d1",
+      "source_sha256": "1d72eaf7f5e61c4745fd538fe4aa5889d67083224da16b91e5d6413871f20edb",
       "current_sha256": "2773612eb197da554385d92c3e53bb13b8a31364b7698675df12a36b7aeee130",
+      "modified": true
+    },
+    {
+      "path": "rust/crates/kn-app/src/screenshots.rs",
+      "source_sha256": "cae37860f87715783ea9a35248bc8285ac175d1134e3437c31ebe9d59931516b",
+      "current_sha256": "169b937bdce13fddf0e8f461a49054ea46f589f89f667d900269edeeae3f5278",
       "modified": true
     },
     {
@@ -245,7 +251,7 @@
     {
       "path": "rust/crates/kn-app/src/store.rs",
       "source_sha256": "f89f2988e9a3bb7d9d5794b68938f703609cc9bd1165c188fd6f8db00ea651d7",
-      "current_sha256": "47a441f359085bab2c939c1dcbb84c2ea949275a07ee3d417c3b1b67a117654b",
+      "current_sha256": "a6c9c4c48f4b597fba1a207f52ad1c9a0ee3cd57ee5276e63d595cf936a6b747",
       "modified": true
     },
     {
@@ -334,8 +340,8 @@
     },
     {
       "path": "rust/crates/kn-net/src/http.rs",
-      "source_sha256": "e1d8f1c704a64e8dd0904bd103cf11ee61bb4a89277620e0f606c6557cafb88f",
-      "current_sha256": "976cdfc6f0d21a9a5a28bdebcb1c2e33b8ece892c911250903dc99be65f76bab",
+      "source_sha256": "163d358b23a52db1abd8129aacdaa37fe53d1436b6163c325d8ab3dfb8987a9f",
+      "current_sha256": "03f5e2df91786506bb15a30eac28429efd5eff445237927c7c9ba525721a6b26",
       "modified": true
     },
     {
@@ -394,8 +400,8 @@
     },
     {
       "path": "rust/crates/kn-platform/src/display.rs",
-      "source_sha256": "cbe5e93ace5fb2b2dfabffea5a3a554f098c3b1a6cfe94bfb2e97b471a45815e",
-      "current_sha256": "2e178d9b65f67d6aceec0b5082064ffc1fbb1d741a86f457d55d76046c1a1300",
+      "source_sha256": "e6098f71e909adea0e91eeb0591296c9de077ba6268ed8dff166a9ed9db7ae79",
+      "current_sha256": "e8bc8173da1e5827b0731176704e2b0cd70fd1ef14503ad6745a913aef42335b",
       "modified": true
     },
     {
@@ -418,8 +424,8 @@
     },
     {
       "path": "rust/crates/kn-platform/src/lib.rs",
-      "source_sha256": "7d6998208da5ed8225611f4e749c4c9af111cb049c6053174520c61e040e5dcc",
-      "current_sha256": "7d6998208da5ed8225611f4e749c4c9af111cb049c6053174520c61e040e5dcc",
+      "source_sha256": "321083141c07b00d62774b83bf749908db6fa2ed95e825816f816b78b4f8eb9a",
+      "current_sha256": "321083141c07b00d62774b83bf749908db6fa2ed95e825816f816b78b4f8eb9a",
       "modified": false
     },
     {
@@ -445,6 +451,12 @@
       "source_sha256": "49a721bc9f87ec22f0b6097c22c408e5e489bb8025abc1db79f4f04084a1b6c4",
       "current_sha256": "49a721bc9f87ec22f0b6097c22c408e5e489bb8025abc1db79f4f04084a1b6c4",
       "modified": false
+    },
+    {
+      "path": "rust/crates/kn-platform/src/titlebar.rs",
+      "source_sha256": "cfc221b5be668286bc1532799c9ee14e5d9b814bd0a96e221952ff82062b8352",
+      "current_sha256": "9ffdcf9ca70669c8648f0e34c48b9449a0670ba88d87ab84d79709f2503bdc07",
+      "modified": true
     },
     {
       "path": "rust/crates/kn-render/Cargo.toml",
@@ -478,9 +490,9 @@
     },
     {
       "path": "rust/crates/kn-render/src/bitmap.rs",
-      "source_sha256": "d35207c5f072cff5d43f4a269349e6f9b961c00900d3a5b36e8206053a84575d",
-      "current_sha256": "d35207c5f072cff5d43f4a269349e6f9b961c00900d3a5b36e8206053a84575d",
-      "modified": false
+      "source_sha256": "159bd94641c8c651efbd490a9c937f5c4c12cf0bd540a9839df41acb3c583699",
+      "current_sha256": "5f11a507cfcf2eaec2b1b9fdded9e4ffa8a373273353fab467b89c734c78ee46",
+      "modified": true
     },
     {
       "path": "rust/crates/kn-render/src/geom.rs",
@@ -502,8 +514,8 @@
     },
     {
       "path": "rust/crates/kn-render/src/text.rs",
-      "source_sha256": "8b42f77bfea85a30db9281da8f0adab5d4c20d229962b33398f24a0390ac380a",
-      "current_sha256": "ad763750028b45b5ff8b26f8f832a74a54ed679b10f999edccc274454055bcf6",
+      "source_sha256": "6f23cc120c164ff98e55708ddb7cf3c627309ef59d4f420c9442e1f3d2c89f22",
+      "current_sha256": "ab5bf58d3332d35b2f4030c9283fc90aea26f389578596ac34d3d56c50f50135",
       "modified": true
     },
     {
@@ -526,9 +538,9 @@
     },
     {
       "path": "rust/crates/kn-render/tests/text.rs",
-      "source_sha256": "4d1ff02fc34bf76e87f8956a1e82b8bb50373b3c745ed53c3d18a9df2e6ff27c",
-      "current_sha256": "4d1ff02fc34bf76e87f8956a1e82b8bb50373b3c745ed53c3d18a9df2e6ff27c",
-      "modified": false
+      "source_sha256": "cad38b7e9f8722401dee5eb2464d24eec6a3943806f890a239c4e49cb0e1259b",
+      "current_sha256": "f33acd9e825a51b32d53f0db9347578b9be4b199b4af40c9721b45ee6d59221c",
+      "modified": true
     },
     {
       "path": "rust/crates/kn-text/Cargo.toml",
@@ -544,8 +556,8 @@
     },
     {
       "path": "rust/crates/kn-text/src/html.rs",
-      "source_sha256": "79489878b302a30cc5dd3c0d1303eff441392ae8e05ba0980d9d3a3e6db69ae3",
-      "current_sha256": "ca45cce505c7ebec49ad304111ea6a23c9030484b8754a5aad08ec26407e0412",
+      "source_sha256": "9a188ee8c1ef97b34e7e1a46e1faa03a6d5b395d24d3c880c2f2a1f4d3398f0f",
+      "current_sha256": "371fddf0720da38a2c8dfe162b02e1143784e8d9f19c85fb20d5b65c24a522f2",
       "modified": true
     },
     {
@@ -563,8 +575,8 @@
     {
       "path": "rust/crates/kn-text/src/paginate.rs",
       "source_sha256": "8dc72c1d7182157e8b760f45d4bfeea16d4842ac034507bbdc4909564728d765",
-      "current_sha256": "8dc72c1d7182157e8b760f45d4bfeea16d4842ac034507bbdc4909564728d765",
-      "modified": false
+      "current_sha256": "ede70dbbf069f328f03075b360d2455a0d40eb2c55d21c1e87f28e337f22ffad",
+      "modified": true
     },
     {
       "path": "rust/crates/kn-text/src/style.rs",
@@ -634,9 +646,9 @@
     },
     {
       "path": "rust/crates/kn-text/tests/rich.rs",
-      "source_sha256": "eb727d9e57269fe6030d53a78c7f7a11b66be2c83bc5f86e49d0acc20d4bbe9d",
-      "current_sha256": "eb727d9e57269fe6030d53a78c7f7a11b66be2c83bc5f86e49d0acc20d4bbe9d",
-      "modified": false
+      "source_sha256": "0eeb587095ed0940b0d37b2ad60c09531868f35c652749c64ca41e493d18712c",
+      "current_sha256": "01fcb35c66a6bb3faf0071df220f6b9e363f8817a487168bc3666c1d51cdb17b",
+      "modified": true
     },
     {
       "path": "rust/crates/kn-ui/Cargo.toml",
@@ -646,8 +658,8 @@
     },
     {
       "path": "rust/crates/kn-ui/src/app.rs",
-      "source_sha256": "3e2dcaf9da0825dac43282aab6d893e29e972c30d6acff7b314972703a4c8f09",
-      "current_sha256": "43a53f67426077ccf313b7a96035efe4976477cefc857ce91ec55d12ee83baac",
+      "source_sha256": "64ac60fe7ab088cab3bf118aedd81d8175ef6022e57c82afa9d408a80caf9dff",
+      "current_sha256": "10b45a7c7399ca6c4ecb39fa8a9c61f4d331c06c2feba2b9a76b730be85e8dce",
       "modified": true
     },
     {
@@ -658,8 +670,8 @@
     },
     {
       "path": "rust/crates/kn-ui/src/keyboard.rs",
-      "source_sha256": "d08760922afcaf4dd3de29d69ca043f853f0ae386205a7d54c3084012da1f7a5",
-      "current_sha256": "704a2a4b29c31246ce95dfd91536759081a3086c6fdd675a02bc28bf69a63d73",
+      "source_sha256": "4c307d4d3db9808556e9aa732a1a53c230cae041a546f9dcc9201e3c2ea762f9",
+      "current_sha256": "ff3f1ff54add62786bab1fec91dc8c5938f1c17ecd72b0a1925dc10016b4ee6d",
       "modified": true
     },
     {
@@ -670,9 +682,9 @@
     },
     {
       "path": "rust/crates/kn-ui/src/refresh.rs",
-      "source_sha256": "e29ba59c4c26f252751132e08531691ee3e16c2b4892e14e57d1e083ae0b7e19",
-      "current_sha256": "e29ba59c4c26f252751132e08531691ee3e16c2b4892e14e57d1e083ae0b7e19",
-      "modified": false
+      "source_sha256": "17664ae4ae08e1b95cfca9cac79d017911d845498915f839450d8f1e66aef795",
+      "current_sha256": "05f5f1ed18afdb627dea6284ad06ba3b2ad30dca60947d6eedfdaa642f5c3009",
+      "modified": true
     },
     {
       "path": "rust/crates/kn-ui/src/refresh/classic.rs",
@@ -694,8 +706,8 @@
     },
     {
       "path": "rust/crates/kn-ui/src/widgets.rs",
-      "source_sha256": "fda966a6148a94b875050a62bf50202b5ffce6c13a79adc4e20b436063a36176",
-      "current_sha256": "544753351a04913e5a5279fe303188bc47b16d694315ee260d7a8a8e98fbc9af",
+      "source_sha256": "b01368db717ee50ceaa92760b8ae4886e573ea3a152bb5cea51a936665ef066d",
+      "current_sha256": "a620cc82bfe7f4258c4a77a3a42f695371cc954f856625b9ee41dfec84d0d2f3",
       "modified": true
     },
     {

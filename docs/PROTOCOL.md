@@ -1,6 +1,6 @@
 # AutoNovel 实际协议核对
 
-核对日期：2026-10-22。固定基准：`ce6fcb3c49675097d78b1d87b06eb8390c7db963`。
+核对日期：2026-12-05。固定基准：`d17b79b6d8f911a422a139429661b86b370c558d`（原基线 `ce6fcb3c49675097d78b1d87b06eb8390c7db963`）。
 
 ## 方案与实际工程的差异
 
@@ -62,7 +62,7 @@
 |---|---|
 | 登录 | `POST https://auth.novelia.cc/api/v1/auth/login`，JSON `{username,password,app:"n"}`；响应正文为原始 access token，并设置 refresh-token Cookie |
 | 刷新/退出 | `POST /api/v1/auth/refresh?app=n` / `POST /api/v1/auth/logout`，带 refresh Cookie；小说和评论请求带 Bearer access token |
-| 收藏夹 | `GET /api/user/favored`；`POST user/favored-web` 或 `user/favored-wenku` 新建；`PUT/DELETE .../{folder}` 改名/删除 |
+| 收藏夹 | `GET /api/user/favored`；`GET /api/user/favored/export?type=&favoredId=` 导出收藏 TXT/JSON；`POST user/favored-web` 或 `user/favored-wenku` 新建；`PUT/DELETE .../{folder}` 改名/删除 |
 | 收藏内容 | `GET user/favored-web/{folder}` / `user/favored-wenku/{folder}`；`PUT/DELETE .../{folder}/{provider}/{novel}`，文库不带 provider |
 | 历史 | `GET /api/user/read-history`；`PUT .../{provider}/{novel}`，纯文本 chapterId；`DELETE` 删除单项/全部；`GET/PUT/DELETE .../paused` 查询/暂停/恢复 |
 | 文库 | `GET /api/wenku` 列表；`GET /api/wenku/{id}` 详情，volumeZh 为文件名数组，volumeJp 包含 volumeId 和各译文进度 |

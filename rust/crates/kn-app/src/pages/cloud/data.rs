@@ -1,11 +1,52 @@
 use super::*;
 
+fn has_local_volume(repo: &Repository, novel: &str, volume: &str, human: bool) -> bool {
+    let dir = repo.store.cache_path("epub-source", &"probe");
+    let Some(parent) = dir.parent() else {
+        return false;
+    };
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let Ok(bytes) = std::fs::read(entry.path()) else {
+            continue;
+        };
+        let Ok(v) = serde_json::from_slice::<Value>(&bytes) else {
+            continue;
+        };
+        if v["novel"].as_str() == Some(novel)
+            && v["volume"].as_str() == Some(volume)
+            && v["human"].as_bool() == Some(human)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+pub enum DownloadStage {
+    Downloading { received: usize, total: Option<usize> },
+    Parsing,
+}
+
 pub fn open_volume(
     repo: &Repository,
     config: &Config,
     novel: &str,
     volume: &str,
     human: bool,
+) -> Result<NovelKey, String> {
+    open_volume_with_progress(repo, config, novel, volume, human, |_| {})
+}
+
+pub fn open_volume_with_progress(
+    repo: &Repository,
+    config: &Config,
+    novel: &str,
+    volume: &str,
+    human: bool,
+    mut on_progress: impl FnMut(DownloadStage),
 ) -> Result<NovelKey, String> {
     let identity = (
         novel,
@@ -55,10 +96,16 @@ pub fn open_volume(
     eprintln!("[wenku] download novel={novel} volume={volume} human={human}");
     let mut attempt = 0;
     let bytes = loop {
-        let bytes = repo.api.download(&path).map_err(|e| {
-            eprintln!("[wenku] download failed: {e}");
-            format!("文库下载：{e}")
-        })?;
+        let bytes = repo
+            .api
+            .download_with_progress(&path, &mut |received, total| {
+                on_progress(DownloadStage::Downloading { received, total });
+                true
+            })
+            .map_err(|e| {
+                eprintln!("[wenku] download failed: {e}");
+                format!("文库下载：{e}")
+            })?;
         if let Some(error) = crate::epub::incomplete_download(&bytes) {
             eprintln!(
                 "[wenku] incomplete ZIP ({} bytes), attempt {}: {error}",
@@ -77,6 +124,7 @@ pub fn open_volume(
         }
         break bytes;
     };
+    on_progress(DownloadStage::Parsing);
     eprintln!("[wenku] downloaded {} bytes; parsing EPUB", bytes.len());
     let key = crate::epub::import(&repo.store, &identity, &bytes, volume).map_err(|e| {
         eprintln!("[wenku] import failed: {e}");
@@ -183,10 +231,15 @@ pub(super) fn fetch(
             });
             for vol in v["volumeZh"].as_array().into_iter().flatten() {
                 if let Some(name) = vol.as_str() {
+                    let cached = has_local_volume(repo, id, name, true);
                     items.push(Item {
                         badge: String::new(),
                         title: name.into(),
-                        subtitle: "中文 EPUB · 点按下载阅读".into(),
+                        subtitle: if cached {
+                            "中文 EPUB · 已下载，点按继续/阅读".into()
+                        } else {
+                            "中文 EPUB · 点按下载阅读".into()
+                        },
                         action: Action::Volume(id.clone(), name.into(), true),
                         cover: String::new(),
                     });
@@ -194,12 +247,16 @@ pub(super) fn fetch(
             }
             for vol in v["volumeJp"].as_array().into_iter().flatten() {
                 let name = string(vol, "volumeId");
+                let cached = has_local_volume(repo, id, &name, false);
                 items.push(Item {
                     badge: String::new(),
                     title: name.clone(),
                     subtitle: format!(
-                        "日文卷 · 有道 {} / GPT {} / Sakura {}",
-                        vol["youdao"], vol["gpt"], vol["sakura"]
+                        "{}日文卷 · 有道 {} / GPT {} / Sakura {}",
+                        if cached { "已下载 · " } else { "" },
+                        vol["youdao"],
+                        vol["gpt"],
+                        vol["sakura"]
                     ),
                     action: Action::Volume(id.clone(), name, false),
                     cover: String::new(),
@@ -287,14 +344,48 @@ pub(super) fn fetch(
                         _ => {}
                     }
                 }
+                let mut badge = crate::formatting::book_badge(b);
+                let mut subtitle = if authors.is_empty() {
+                    string(b, "providerId")
+                } else {
+                    authors.join(" / ")
+                };
+                if matches!(mode, Mode::History) {
+                    let update_at = b["updateAt"].as_i64().filter(|&v| v > 0);
+                    let last_read_at = b["lastReadAt"].as_i64().filter(|&v| v > 0);
+                    let has_update = update_at
+                        .zip(last_read_at)
+                        .is_some_and(|(u, r)| u > r);
+                    if has_update {
+                        badge = if badge.is_empty() {
+                            "有更新".into()
+                        } else {
+                            format!("有更新 · {badge}")
+                        };
+                    }
+                    if let Some(read_ts) = last_read_at {
+                        let read_str = format!(
+                            "{}阅读",
+                            crate::formatting::relative_time(read_ts as u64)
+                        );
+                        let time_info = match update_at.filter(|_| has_update) {
+                            Some(up_ts) => format!(
+                                "{read_str} · {}更新",
+                                crate::formatting::relative_time(up_ts as u64)
+                            ),
+                            None => read_str,
+                        };
+                        subtitle = if subtitle.is_empty() {
+                            time_info
+                        } else {
+                            format!("{subtitle} · {time_info}")
+                        };
+                    }
+                }
                 items.push(Item {
-                    badge: crate::formatting::book_badge(b),
+                    badge,
                     title: title(b),
-                    subtitle: if authors.is_empty() {
-                        string(b, "providerId")
-                    } else {
-                        authors.join(" / ")
-                    },
+                    subtitle,
                     action,
                     cover: b["cover"]
                         .as_str()

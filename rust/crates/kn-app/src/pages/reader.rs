@@ -147,6 +147,7 @@ pub struct ReaderPage {
     image_versions: HashMap<String, u64>,
     drawn_images: Option<ImageFrame>,
     shown_images: Option<ImageFrame>,
+    image_page_flash: bool,
     loading: bool,
     load_started: Option<std::time::Instant>,
     progress_store: Option<crate::store::Store>,
@@ -158,8 +159,46 @@ pub struct ReaderPage {
     rich: bool,
     tracker: crate::stats::Tracker,
     stats_key: Option<String>,
+    choice: Option<(u8, super::choice::Choice)>,
 }
 impl ReaderPage {
+    fn supports_translation_menu(&self, cx: &Cx<Kindlia>) -> bool {
+        self.key.provider_id != "epub"
+            || cx
+                .app
+                .repo
+                .store
+                .read_cache::<serde_json::Value>("epub-source", &self.key)
+                .is_some_and(|v| !v["human"].as_bool().unwrap_or(true))
+    }
+    fn reload_mt_epub(&mut self, cx: &mut Cx<Kindlia>) -> bool {
+        let Some(source) = cx
+            .app
+            .repo
+            .store
+            .read_cache::<serde_json::Value>("epub-source", &self.key)
+        else {
+            return false;
+        };
+        if source["human"].as_bool().unwrap_or(false) {
+            return false;
+        }
+        let repo = cx.app.repo.clone();
+        let config = cx.app.config.clone();
+        let novel = source["novel"].as_str().unwrap_or("").to_owned();
+        let volume = source["volume"].as_str().unwrap_or("").to_owned();
+        self.generation += 1;
+        let generation = self.generation;
+        self.loading = true;
+        self.notice = "正在切换文库译文并重新下载…".into();
+        cx.spawn(move || {
+            VolumeResult(
+                generation,
+                super::cloud::open_volume(&repo, &config, &novel, &volume, false),
+            )
+        });
+        true
+    }
     fn stats_book(&mut self, cx: &Cx<Kindlia>) -> (String, String) {
         let id = self
             .stats_key
@@ -377,6 +416,7 @@ impl ReaderPage {
                         Synth {
                             bold: s.bold,
                             italic: s.italic,
+                            weight: cx.app.config.font_weight,
                         },
                     );
                 }
@@ -397,6 +437,7 @@ impl ReaderPage {
                         Synth {
                             bold: s.bold,
                             italic: s.italic,
+                            weight: cx.app.config.font_weight,
                         },
                     );
                     let thick = ((size / 20.0).round() as u32).max(1);
@@ -522,6 +563,7 @@ impl ReaderPage {
         let theme = cx.theme;
         let m = cx.app.metrics;
         let (w, h) = (cx.width, cx.height);
+        let has_trans = self.supports_translation_menu(cx);
         let chain = cx.app.ui_fonts.clone();
         let mut ink = Ink {
             fonts: &*cx.fonts,
@@ -543,11 +585,15 @@ impl ReaderPage {
         );
         let bar = widgets::header(&mut ink, frame, &theme, &m, &title, "", true, true);
         frame.fill_rect(Rect::new(0, bar.bottom(), w, 2), theme.foreground);
-        cx.hits.add(HitId(1), Rect::new(0, 0, bar.h, bar.h));
-        cx.hits.add(
-            HitId(18),
-            Rect::new(w as i32 - bar.h as i32, 0, bar.h, bar.h),
-        );
+        cx.hits
+            .add(HitId(1), Rect::new(0, 0, bar.h, bar.h))
+            .no_feedback();
+        cx.hits
+            .add(
+                HitId(18),
+                Rect::new(w as i32 - bar.h as i32, 0, bar.h, bar.h),
+            )
+            .no_feedback();
         if self.chapter.is_some() {
             let mark = Rect::new(w as i32 - 2 * bar.h as i32, 0, bar.h, bar.h);
             let icon_h = (bar.h as f32 * 0.46) as u32;
@@ -565,7 +611,7 @@ impl ReaderPage {
                 (4.0 * m.scale).max(3.0),
                 theme.foreground,
             );
-            cx.hits.add(HitId(26), mark).long_press();
+            cx.hits.add(HitId(26), mark).long_press().no_feedback();
         }
         let light_bottom = super::light::draw(
             &mut ink,
@@ -584,8 +630,10 @@ impl ReaderPage {
         let gap = (m.margin as f32 * 0.5) as i32;
         let btn_h = m.touch as i32;
         let info_h = (m.small * 1.6) as i32;
-        let track_h = (10.0 * m.scale).max(8.0) as i32;
-        let panel_h = pad + info_h + gap / 2 + track_h + gap + btn_h + gap + btn_h + pad;
+        let track_h = (16.0 * m.scale).max(12.0) as i32;
+        let trans_h = if has_trans { btn_h + gap } else { 0 };
+        let panel_h =
+            pad + info_h + gap / 2 + track_h + gap + btn_h + gap + trans_h + btn_h + pad;
         let panel = Rect::new(0, h as i32 - panel_h, w, panel_h as u32);
         self.chrome_rects.push(panel);
         frame.fill_rect(panel, theme.background);
@@ -640,19 +688,27 @@ impl ReaderPage {
         } else {
             self.pages.len() + 1
         };
-        widgets::progress_bar(frame, &theme, track, (self.index + 1) as f32 / total.max(1) as f32);
+        widgets::slider_track(
+            frame,
+            &theme,
+            &m,
+            track,
+            (self.index + 1) as f32 / total.max(1) as f32,
+        );
         y += track_h + gap;
 
         // 上一章 / 目录 / 设置 / 下一章
+        let has_prev = self.adjacent(false).is_some();
+        let has_next = self.adjacent(true).is_some();
         let cols = 4;
         let col_w = (inner_w - gap * (cols - 1)) / cols;
         let row = [
-            (HitId(10), "上一章"),
-            (HitId(11), "目录"),
-            (HitId(17), "设置"),
-            (HitId(12), "下一章"),
+            (HitId(10), "上一章", has_prev),
+            (HitId(11), "目录", true),
+            (HitId(17), "设置", true),
+            (HitId(12), "下一章", has_next),
         ];
-        for (i, (id, label)) in row.iter().enumerate() {
+        for (i, (id, label, enabled)) in row.iter().enumerate() {
             let r = Rect::new(
                 side + i as i32 * (col_w + gap),
                 y,
@@ -666,13 +722,61 @@ impl ReaderPage {
                 &m,
                 r,
                 label,
-                ButtonStyle::Secondary,
+                if *enabled {
+                    ButtonStyle::Secondary
+                } else {
+                    ButtonStyle::Disabled
+                },
             );
-            cx.hits.add(*id, r).rounded(m.radius);
+            cx.hits.add(*id, r).rounded(m.radius).enabled(*enabled);
         }
         y += btn_h + gap;
 
-        // 字号 − 当前 + / 横竖屏 / 日夜
+        if has_trans {
+            let half = (inner_w - gap) / 2;
+            let trans_name = match cx.app.config.translation.as_str() {
+                "sakura" => "Sakura",
+                "gpt" => "GPT",
+                "baidu" => "百度",
+                "youdao" => "有道",
+                _ => "自动",
+            };
+            let mode_name = match (cx.app.config.show_original, cx.app.config.show_translation) {
+                (true, true) => "双语对照",
+                (true, false) => "仅日文",
+                _ => "仅译文",
+            };
+            let left = Rect::new(side, y, half as u32, btn_h as u32);
+            let right = Rect::new(
+                side + half + gap,
+                y,
+                (inner_w - half - gap) as u32,
+                btn_h as u32,
+            );
+            widgets::select_button(
+                &mut ink,
+                frame,
+                &theme,
+                &m,
+                left,
+                &format!("译源 · {trans_name}"),
+                true,
+            );
+            cx.hits.add(HitId(30), left).rounded(m.radius);
+            widgets::select_button(
+                &mut ink,
+                frame,
+                &theme,
+                &m,
+                right,
+                &format!("显示 · {mode_name}"),
+                true,
+            );
+            cx.hits.add(HitId(31), right).rounded(m.radius);
+            y += btn_h + gap;
+        }
+
+        // 字号 − 当前 + / 横屏 / 夜间
         let (min_font, max_font) = (24, 96);
         let size = cx.app.config.font_size.clamp(min_font, max_font);
         let cols = 5;
@@ -728,12 +832,12 @@ impl ReaderPage {
             &theme,
             &m,
             rotate,
+            "横屏",
             if cx.app.config.landscape {
-                "竖屏"
+                ButtonStyle::Primary
             } else {
-                "横屏"
+                ButtonStyle::Secondary
             },
-            ButtonStyle::Secondary,
         );
         cx.hits.add(HitId(16), rotate).rounded(m.radius);
         let night = cell(4);
@@ -743,29 +847,30 @@ impl ReaderPage {
             &theme,
             &m,
             night,
+            "夜间",
             if cx.app.config.night {
-                "日间"
+                ButtonStyle::Primary
             } else {
-                "夜间"
+                ButtonStyle::Secondary
             },
-            ButtonStyle::Secondary,
         );
         cx.hits.add(HitId(19), night).rounded(m.radius);
 
-        // 提示条: 面板上方居中的反色圆角条
+        // 提示条: 白底粗边框圆角条 (避免实心黑块退场残影)
         if !self.notice.is_empty() {
             let text_w = ink.width(&self.notice, m.small).ceil() as u32;
             let nw = (text_w + 2 * m.margin).min(w - 2 * m.margin);
             let nh = (m.small * 2.2) as u32;
             let r = Rect::new((w - nw) as i32 / 2, panel.y - nh as i32 - gap, nw, nh);
             self.chrome_rects.push(r);
-            frame.rounded_rect(r, nh / 2, Some(theme.foreground), None, 0);
+            let lw = (3.0 * m.scale).round().max(2.0) as u32;
+            frame.rounded_rect(r, nh / 2, Some(theme.background), Some(theme.foreground), lw);
             ink.text_centered(
                 frame,
                 r.inflate(-(m.margin as i32) / 2),
                 &self.notice,
                 m.small,
-                theme.background,
+                theme.foreground,
             );
         }
     }
@@ -801,6 +906,7 @@ impl ReaderPage {
             image_versions: HashMap::new(),
             drawn_images: None,
             shown_images: None,
+            image_page_flash: false,
             loading: false,
             load_started: None,
             progress_store: None,
@@ -814,6 +920,7 @@ impl ReaderPage {
             rich: false,
             tracker: crate::stats::Tracker::default(),
             stats_key: None,
+            choice: None,
         }
     }
     fn load(&mut self, cx: &mut Cx<Kindlia>, refresh: bool) {
@@ -1021,11 +1128,12 @@ impl ReaderPage {
     }
     fn ensure_layout(&mut self, cx: &mut Cx<Kindlia>) {
         let style = format!(
-            "{}:{}:{}:{}:{}",
+            "{}:{}:{}:{}:{}:{}",
             cx.theme.background,
             cx.width,
             cx.height,
             cx.app.config.original_gray,
+            cx.app.config.font_weight,
             text_signature(&cx.app.config)
         );
         if self.bitmap_style != style {
@@ -1436,7 +1544,7 @@ impl ReaderPage {
                             size_px: *size as f32,
                         };
                         let ascent = cx.fonts.line_metrics(&style).ascent;
-                        cx.glyphs.draw_text(
+                        cx.glyphs.draw_text_synth(
                             cx.fonts,
                             frame,
                             *x as f32,
@@ -1444,6 +1552,10 @@ impl ReaderPage {
                             text,
                             &style,
                             cx.theme.foreground,
+                            Synth {
+                                weight: cx.app.config.font_weight,
+                                ..Synth::default()
+                            },
                         );
                     }
                     PageItem::Image {
@@ -1573,6 +1685,7 @@ impl Page<Kindlia> for ReaderPage {
         !self.loading
     }
     fn enter(&mut self, cx: &mut Cx<Kindlia>, returning: bool) {
+        self.image_page_flash = cx.app.config.image_page_flash;
         crate::sleep::prepare(cx, self.key.clone());
         if self.progress_store.is_none() {
             self.progress_store = Some(cx.app.repo.store.clone());
@@ -1608,29 +1721,7 @@ impl Page<Kindlia> for ReaderPage {
             && !self.config_signature.is_empty()
             && self.config_signature != signature
         {
-            if let Some(source) = cx
-                .app
-                .repo
-                .store
-                .read_cache::<serde_json::Value>("epub-source", &self.key)
-            {
-                if !source["human"].as_bool().unwrap_or(false) {
-                    let repo = cx.app.repo.clone();
-                    let config = cx.app.config.clone();
-                    let novel = source["novel"].as_str().unwrap_or("").to_owned();
-                    let volume = source["volume"].as_str().unwrap_or("").to_owned();
-                    self.generation += 1;
-                    let generation = self.generation;
-                    self.loading = true;
-                    self.notice = "正在切换文库译文并重新下载…".into();
-                    cx.spawn(move || {
-                        VolumeResult(
-                            generation,
-                            super::cloud::open_volume(&repo, &config, &novel, &volume, false),
-                        )
-                    });
-                }
-            }
+            self.reload_mt_epub(cx);
         }
         self.config_signature = signature;
         if self.novel.is_none() {
@@ -1665,6 +1756,7 @@ impl Page<Kindlia> for ReaderPage {
     }
     fn render(&mut self, cx: &mut Cx<Kindlia>, frame: &mut Bitmap) {
         self.drawn_images = None;
+        self.image_page_flash = cx.app.config.image_page_flash;
         self.ensure_layout(cx);
         if self.font_loading.is_some() {
             self.draw_header(cx, frame, (cx.app.metrics.touch / 2) as i32);
@@ -1816,10 +1908,16 @@ impl Page<Kindlia> for ReaderPage {
             cx,
             frame,
             &super::tips::READER,
-            !self.menu && self.chapter.is_some(),
+            !self.menu && self.choice.is_none() && self.chapter.is_some(),
         );
+        if let Some((_, choice)) = &mut self.choice {
+            choice.render(cx, frame);
+        }
     }
     fn refresh_hint(&self) -> Option<RefreshHint> {
+        if !self.image_page_flash {
+            return None;
+        }
         self.drawn_images
             .as_ref()
             .filter(|f| f.needs_clean(self.shown_images.as_ref()))
@@ -1911,6 +2009,52 @@ impl Page<Kindlia> for ReaderPage {
     fn on_input(&mut self, cx: &mut Cx<Kindlia>, event: &InputEvent) -> Transition<Kindlia> {
         if super::tips::input(cx, event, &super::tips::READER) {
             return Transition::None;
+        }
+        if let Some((kind, choice)) = &mut self.choice {
+            match choice.input(cx, event) {
+                super::choice::Event::Pending => return Transition::None,
+                super::choice::Event::Cancel => {
+                    self.choice = None;
+                    cx.request_redraw(RefreshHint::Clean);
+                    return Transition::None;
+                }
+                super::choice::Event::Selected(selected) => {
+                    match *kind {
+                        1 => {
+                            let choices = ["auto", "sakura", "gpt", "baidu", "youdao"];
+                            cx.app.config.translation =
+                                choices[selected.min(choices.len() - 1)].into();
+                        }
+                        2 => {
+                            let (orig, trans) = match selected {
+                                0 => (false, true),
+                                1 => (true, true),
+                                _ => (true, false),
+                            };
+                            cx.app.config.show_original = orig;
+                            cx.app.config.show_translation = trans;
+                        }
+                        _ => {}
+                    }
+                    self.choice = None;
+                    if let Err(e) = cx.app.save_config() {
+                        self.notice = e;
+                    }
+                    self.config_signature = format!(
+                        "{}:{}:{}",
+                        cx.app.config.translation,
+                        cx.app.config.show_original,
+                        cx.app.config.show_translation
+                    );
+                    if self.key.provider_id == "epub" {
+                        self.reload_mt_epub(cx);
+                    } else {
+                        self.rebuild(cx);
+                    }
+                    cx.request_redraw(RefreshHint::Clean);
+                    return Transition::None;
+                }
+            }
         }
         if let InputEvent::Key {
             code,
@@ -2047,6 +2191,45 @@ impl Page<Kindlia> for ReaderPage {
                     self.save(cx);
                     self.target = self.anchor();
                     self.load(cx, true);
+                }
+                Some(30) => {
+                    let choices = ["auto", "sakura", "gpt", "baidu", "youdao"];
+                    let cur = choices
+                        .iter()
+                        .position(|c| *c == cx.app.config.translation);
+                    self.choice = Some((
+                        1,
+                        super::choice::Choice::new(
+                            "翻译优先",
+                            [
+                                "自动 (Sakura>GPT>百度>有道)",
+                                "Sakura",
+                                "GPT",
+                                "百度",
+                                "有道",
+                            ],
+                            cur,
+                        ),
+                    ));
+                    cx.request_redraw(RefreshHint::Ui);
+                    return Transition::None;
+                }
+                Some(31) => {
+                    let cur = match (cx.app.config.show_original, cx.app.config.show_translation) {
+                        (false, true) => Some(0),
+                        (true, true) => Some(1),
+                        _ => Some(2),
+                    };
+                    self.choice = Some((
+                        2,
+                        super::choice::Choice::new(
+                            "正文显示模式",
+                            ["仅显示译文", "中日双语对照", "仅显示日文原文"],
+                            cur,
+                        ),
+                    ));
+                    cx.request_redraw(RefreshHint::Ui);
+                    return Transition::None;
                 }
                 Some(21) => {
                     self.menu = false;

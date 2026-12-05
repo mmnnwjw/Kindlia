@@ -95,11 +95,17 @@ impl Page<Kindlia> for BookmarksPage {
         }
         header(cx, f, "书签", true);
         let m = cx.app.metrics;
-        let y = m.header_h() + m.touch;
+        let seg_y = m.header_h() + m.section_gap();
+        let y = seg_y + m.touch + m.section_gap();
         self.rows = (cx.height.saturating_sub(y + m.pager_h()) / m.row_h()).max(1) as usize;
         self.page = self
             .page
             .min(self.items.len().div_ceil(self.rows).max(1) - 1);
+        let bm_tab = if self.items.is_empty() {
+            "书签".into()
+        } else {
+            format!("书签 ({})", self.items.len())
+        };
         let mut ink = Ink {
             fonts: cx.fonts,
             glyphs: cx.glyphs,
@@ -111,13 +117,8 @@ impl Page<Kindlia> for BookmarksPage {
             cx.hits,
             &cx.theme,
             &m,
-            Rect::new(
-                m.margin as i32,
-                m.header_h() as i32,
-                cx.width - 2 * m.margin,
-                m.touch,
-            ),
-            &["目录", "书签"],
+            Rect::new(m.margin as i32, seg_y as i32, cx.width - 2 * m.margin, m.touch),
+            &["目录", bm_tab.as_str()],
             1,
             70,
         );

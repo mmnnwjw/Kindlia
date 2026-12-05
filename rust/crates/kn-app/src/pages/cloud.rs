@@ -1,5 +1,5 @@
 mod data;
-pub use data::open_volume;
+pub use data::{open_volume, open_volume_with_progress, DownloadStage};
 use data::{fetch, rank_options};
 // AutoNovel 读者功能：复用 KinNovel 列表/分页/键盘，页面只在工作池中请求网络。
 use super::*;
@@ -56,6 +56,7 @@ struct ResultMessage(u64, Result<(Vec<Item>, usize, String, usize), String>);
 /// 缓存可立即操作，在线更新仍用同一个 generation 防止覆盖新筛选/翻页/修改。
 struct CachedResult(ResultMessage);
 struct Mutation(Result<(), String>);
+struct EpubProgress(u64, String, Option<f32>);
 struct EpubResult(Result<NovelKey, String>);
 struct CoverResult(String, Result<Bitmap, String>, bool);
 enum CloudConfirm {
@@ -67,6 +68,7 @@ enum CloudConfirm {
     DeletePath(String),
 }
 
+struct PauseState(Result<bool, String>);
 pub struct CloudPage {
     mode: Mode,
     root: bool,
@@ -91,6 +93,9 @@ pub struct CloudPage {
     confirm: Option<CloudConfirm>,
     rename_target: Option<String>,
     edit_kind: u8,
+    history_paused: Option<bool>,
+    download_progress: Option<f32>,
+    wenku_resume: Option<(crate::model::NovelKey, String)>,
     pending: Option<Transition<Kindlia>>,
     covers: crate::cover_cache::Cache<Option<Bitmap>>,
 }
@@ -196,6 +201,9 @@ impl CloudPage {
             confirm: None,
             rename_target: None,
             edit_kind: 0,
+            history_paused: None,
+            download_progress: None,
+            wenku_resume: None,
             pending: None,
             covers: Default::default(),
         }
@@ -237,12 +245,14 @@ impl CloudPage {
         if self.loading {
             return;
         }
+        let m = cx.app.metrics;
+        let gap = m.section_gap();
         if matches!(self.mode, Mode::Wenku(..)) {
-            let m = cx.app.metrics;
+            let bar_h = (m.touch as f32 * 0.92).round() as u32;
             let controls = if self.searching {
-                m.option_h()
+                gap + m.touch + gap
             } else {
-                m.touch
+                gap + m.touch + gap / 2 + bar_h + gap
             };
             self.rows = (cx
                 .height
@@ -250,12 +260,32 @@ impl CloudPage {
                 / m.row_h_cover())
             .max(1) as usize;
         }
+        if matches!(self.mode, Mode::History) && !cx.app.repo.api.signed_in() {
+            self.loading = false;
+            self.items.clear();
+            self.pages = 1;
+            self.page = 0;
+            self.notice = "登录后同步与查看云端阅读历史".into();
+            cx.request_redraw(RefreshHint::Ui);
+            return;
+        }
         self.loading = true;
         self.notice = "加载中…".into();
         self.items.clear();
 
         let mut repo = cx.app.repo.clone();
         repo.api = repo.api.account_snapshot();
+        if matches!(self.mode, Mode::WenkuBook(_)) {
+            self.wenku_resume = self.find_wenku_resume(&repo);
+        }
+        if matches!(self.mode, Mode::History) && !repo.offline && repo.api.signed_in() {
+            let api = repo.api.clone();
+            if let Some(s) = cx.spawner() {
+                s.spawn_on(kn_ui::Lane::Net, true, move || {
+                    PauseState(api.get::<bool>("user/read-history/paused"))
+                });
+            }
+        }
         let mode = self.mode.clone();
         let page = self.page;
         let rows = self.rows;
@@ -323,6 +353,33 @@ impl CloudPage {
         self.editing = true;
         self.edit_kind = kind;
     }
+    fn find_wenku_resume(&self, repo: &Repository) -> Option<(NovelKey, String)> {
+        let Mode::WenkuBook(novel_id) = &self.mode else {
+            return None;
+        };
+        let shelf = repo.store.shelf().ok()?;
+        let mut best: Option<(u64, NovelKey, String)> = None;
+        for entry in shelf {
+            if entry.key.provider_id != "epub" {
+                continue;
+            }
+            let Some(progress) = entry.progress else {
+                continue;
+            };
+            let Some(src) = repo
+                .store
+                .read_cache::<serde_json::Value>("epub-source", &entry.key)
+            else {
+                continue;
+            };
+            if src["novel"].as_str() == Some(novel_id.as_str()) {
+                if best.as_ref().is_none_or(|(t, _, _)| progress.updated_at >= *t) {
+                    best = Some((progress.updated_at, entry.key, progress.chapter_id));
+                }
+            }
+        }
+        best.map(|(_, k, c)| (k, c))
+    }
     fn submit(&mut self, cx: &mut Cx<Kindlia>) {
         let text = self.editor.text();
         self.editing = false;
@@ -331,6 +388,7 @@ impl CloudPage {
         }
         match &self.mode.clone() {
             Mode::Wenku(_, level) => {
+                cx.app.repo.store.push_search_history(&text);
                 self.mode = Mode::Wenku(text, *level);
                 self.page = 0;
                 self.load(cx);
@@ -380,11 +438,26 @@ impl Page<Kindlia> for CloudPage {
     }
     fn enter(&mut self, cx: &mut Cx<Kindlia>, _: bool) {
         let m = cx.app.metrics;
+        let gap = m.section_gap();
+        let bar_h = (m.touch as f32 * 0.92).round() as u32;
         let controls = match self.mode {
-            Mode::Favorites(..) => 0,
-            Mode::Rank(..) => m.option_h(),
-            Mode::History | Mode::Wenku(..) => m.touch,
-            _ => m.touch * 2,
+            Mode::Favorites(..) => gap,
+            Mode::Rank(..) => gap + m.option_h() + gap,
+            Mode::History => {
+                if cx.app.repo.api.signed_in() {
+                    gap + m.touch + gap
+                } else {
+                    gap
+                }
+            }
+            Mode::Wenku(..) => {
+                if self.searching {
+                    gap + m.touch + gap
+                } else {
+                    gap + m.touch + gap / 2 + bar_h + gap
+                }
+            }
+            _ => gap + m.touch * 2 + gap,
         };
         self.rows = (cx.height.saturating_sub(
             m.header_h()
@@ -420,6 +493,16 @@ impl Page<Kindlia> for CloudPage {
     }
 
     fn on_message(&mut self, cx: &mut Cx<Kindlia>, msg: Box<dyn Any + Send>) {
+        let msg = match msg.downcast::<PauseState>() {
+            Ok(p) => {
+                if let Ok(paused) = p.0 {
+                    self.history_paused = Some(paused);
+                    cx.request_redraw(RefreshHint::Ui);
+                }
+                return;
+            }
+            Err(m) => m,
+        };
         let msg = match msg.downcast::<CachedResult>() {
             Ok(cached) => {
                 self.on_message(cx, Box::new(cached.0));
@@ -475,8 +558,20 @@ impl Page<Kindlia> for CloudPage {
             }
             Err(m) => m,
         };
+        let msg = match msg.downcast::<EpubProgress>() {
+            Ok(p) => {
+                if p.0 == self.generation && self.loading {
+                    self.notice = p.1;
+                    self.download_progress = p.2;
+                    cx.request_redraw(RefreshHint::Ui);
+                }
+                return;
+            }
+            Err(m) => m,
+        };
         if let Ok(r) = msg.downcast::<EpubResult>() {
             self.loading = false;
+            self.download_progress = None;
             match r.0 {
                 Ok(key) => {
                     let id = cx

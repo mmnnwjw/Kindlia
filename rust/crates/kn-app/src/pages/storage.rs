@@ -130,51 +130,126 @@ impl Page<Kindlia> for StoragePage {
         }
         header(cx, f, "存储空间", true);
         let m = cx.app.metrics;
-        for (i, title) in ["Web小说及公共缓存", "文库小说下载"].iter().enumerate() {
-            let y = m.header_h() + i as u32 * (m.row_h() + m.touch);
-            row(
-                cx,
-                f,
-                Rect::new(0, y as i32, cx.width, m.row_h()),
-                title,
-                if i == 0 {
-                    "章节、列表、封面与插图"
-                } else {
-                    "已下载 EPUB 和本地索引"
-                },
-                &self
-                    .sizes
-                    .map(|s| human(s[i]))
-                    .unwrap_or_else(|| "统计中…".into()),
-                None,
+        let w = cx.width;
+        let side = m.margin as i32;
+        let total = self.sizes.map(|s| human(s[0] + s[1]));
+        let card_h = (m.touch as f32 * 1.35).round() as u32;
+        let card = Rect::new(side, (m.header_h() + m.section_gap()) as i32, w - 2 * m.margin, card_h);
+        widgets::card(f, &cx.theme, &m, card);
+        {
+            let mut ink = Ink {
+                fonts: cx.fonts,
+                glyphs: cx.glyphs,
+                chain: &cx.app.ui_fonts,
+            };
+            let pad = (m.margin as i32 * 2 / 3).max(16);
+            let inner_w = (card.w as i32 - 2 * pad).max(1) as f32;
+            let headline = format!(
+                "缓存共 {}",
+                total.unwrap_or_else(|| "统计中…".into())
             );
-            button(
-                cx,
-                f,
-                Rect::new(
-                    m.margin as i32,
-                    (y + m.row_h()) as i32,
-                    cx.width - 2 * m.margin,
-                    m.touch,
+            let subline = ink.fit(
+                &format!(
+                    "自动清理上限 {} MB · 保留本地书籍与阅读进度",
+                    cx.app.config.cache_limit_mb
                 ),
-                "清除此类缓存",
-                10 + i as u32,
-                !self.busy,
+                m.small,
+                inner_w,
+            );
+            let text_total = (m.title * 1.25 + m.small * 1.3) as i32;
+            let ty = card.y + (card.h as i32 - text_total) / 2;
+            ink.text(f, card.x + pad, ty, &headline, m.title, cx.theme.foreground);
+            ink.text(
+                f,
+                card.x + pad,
+                ty + (m.title * 1.35) as i32,
+                &subline,
+                m.small,
+                cx.theme.muted,
             );
         }
-        let y = m.header_h() + 2 * (m.row_h() + m.touch) + m.margin;
-        button(
-            cx,
-            f,
-            Rect::new(m.margin as i32, y as i32, cx.width - 2 * m.margin, m.touch),
-            "全部清除",
-            12,
-            !self.busy,
+
+        let start = card.bottom() as u32 + m.section_gap();
+        f.fill_rect(
+            Rect::new(side, start as i32, w - 2 * m.margin, 2),
+            cx.theme.mid,
         );
+        let row_top = start + m.margin / 3;
+        let row_h = (m.row_h() as f32 * 1.08).round() as u32;
+        let btn_w = (m.touch as f32 * 1.35).round() as u32;
+        let btn_h = (m.touch * 3 / 4).max(m.small as u32 * 2);
+        for (i, title) in ["Web小说及公共缓存", "文库小说下载"].iter().enumerate() {
+            let y = (row_top + i as u32 * row_h) as i32;
+            let btn_r = Rect::new(
+                w as i32 - side - btn_w as i32,
+                y + (row_h as i32 - btn_h as i32) / 2,
+                btn_w,
+                btn_h,
+            );
+            let size_text = self
+                .sizes
+                .map(|s| human(s[i]))
+                .unwrap_or_else(|| "统计中…".into());
+            let sub = if i == 0 {
+                format!("章节、列表、封面与插图 · {size_text}")
+            } else {
+                format!("已下载 EPUB 和本地索引 · {size_text}")
+            };
+            {
+                let mut ink = Ink {
+                    fonts: cx.fonts,
+                    glyphs: cx.glyphs,
+                    chain: &cx.app.ui_fonts,
+                };
+                let max_w = (btn_r.x - side - m.margin as i32 / 2).max(1) as f32;
+                let t = ink.fit(title, m.body, max_w);
+                let s = ink.fit(&sub, m.small, max_w);
+                let text_total = (m.body * 1.25 + m.small * 1.3) as i32;
+                let ty = y + (row_h as i32 - text_total) / 2;
+                ink.text(f, side, ty, &t, m.body, cx.theme.foreground);
+                ink.text(
+                    f,
+                    side,
+                    ty + (m.body * 1.35) as i32,
+                    &s,
+                    m.small,
+                    cx.theme.muted,
+                );
+            }
+            button(cx, f, btn_r, "清理", 10 + i as u32, !self.busy);
+            f.fill_rect(
+                Rect::new(side, y + row_h as i32 - 1, w - 2 * m.margin, 1),
+                cx.theme.mid,
+            );
+        }
+
+        let btn_y = row_top + 2 * row_h + m.section_gap();
+        let all_rect = Rect::new(side, btn_y as i32, w - 2 * m.margin, m.touch);
+        {
+            let mut ink = Ink {
+                fonts: cx.fonts,
+                glyphs: cx.glyphs,
+                chain: &cx.app.ui_fonts,
+            };
+            widgets::button(
+                &mut ink,
+                f,
+                &cx.theme,
+                &m,
+                all_rect,
+                "全部清理",
+                if self.busy {
+                    ButtonStyle::Disabled
+                } else {
+                    ButtonStyle::Primary
+                },
+            );
+            cx.hits.add(HitId(12), all_rect).rounded(m.radius).enabled(!self.busy);
+        }
         label(
             cx,
             f,
-            Rect::new(0, (y + m.touch) as i32, cx.width, m.touch),
+            Rect::new(0, (btn_y + m.touch + m.margin / 3) as i32, w, m.touch),
             if self.notice.is_empty() {
                 "保留配置、账号、字体、书架和阅读进度"
             } else {

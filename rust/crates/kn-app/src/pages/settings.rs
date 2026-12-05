@@ -11,6 +11,7 @@ use kn_ui::{
 #[derive(Clone, Copy)]
 enum Field {
     FontSize,
+    FontWeight,
     Line,
     Paragraph,
     Margin,
@@ -39,6 +40,7 @@ enum Field {
     OriginalGray,
     UiRefresh,
     Flash,
+    ImageFlash,
     Side,
     SleepCover,
     Tips,
@@ -54,6 +56,7 @@ fn fields(group: usize) -> &'static [(Field, &'static str)] {
     match group {
         0 => &[
             (FontSize, "正文字号"),
+            (FontWeight, "字体粗细"),
             (Line, "行高"),
             (Paragraph, "段间距"),
             (Margin, "页边距"),
@@ -73,6 +76,7 @@ fn fields(group: usize) -> &'static [(Field, &'static str)] {
             (Side, "横屏握持"),
             (SleepCover, "休眠显示封面"),
             (Tips, "操作提示"),
+            (ImageFlash, "载入含插图页时全刷"),
         ],
         2 => &[
             (Translation, "翻译偏好"),
@@ -102,6 +106,8 @@ fn fields(group: usize) -> &'static [(Field, &'static str)] {
 pub struct SettingsPage {
     draft: Config,
     group: usize,
+    page: usize,
+    last_pages: usize,
     editor: TextEditor,
     editing: Option<Field>,
     notice: String,
@@ -116,6 +122,8 @@ impl SettingsPage {
         Self {
             draft: app.config.clone(),
             group: 0,
+            page: 0,
+            last_pages: 1,
             editor,
             editing: None,
             notice: String::new(),
@@ -127,6 +135,11 @@ impl SettingsPage {
         use Field::*;
         match field {
             FontSize => self.draft.font_size.to_string(),
+            FontWeight => match self.draft.font_weight {
+                0 => "0 (默认)".into(),
+                w if w > 0 => format!("+{w}"),
+                w => w.to_string(),
+            },
             Line => format!("{:.2}", self.draft.line_spacing),
             Paragraph => format!("{:.2}", self.draft.paragraph_spacing),
             Margin => self.draft.margin.to_string(),
@@ -185,6 +198,7 @@ impl SettingsPage {
             }
             .into(),
             Flash => on(self.draft.page_flash),
+            ImageFlash => on(self.draft.image_page_flash),
             SleepCover => on(self.draft.sleep_cover),
             Tips => on(self.draft.operation_tips),
             IgnoreJapanese => on(self.draft.ignore_japanese),
@@ -206,6 +220,7 @@ impl SettingsPage {
         Some(match f {
             CacheLimit => (self.draft.cache_limit_mb as f64, 64., 1024., 64.),
             FontSize => (self.draft.font_size as f64, 24., 96., 2.),
+            FontWeight => (self.draft.font_weight as f64, -4., 4., 1.),
             Line => (self.draft.line_spacing, 1.0, 2.0, 0.05),
             Paragraph => (self.draft.paragraph_spacing, 0., 2.0, 0.05),
             Margin => (self.draft.margin as f64, 16., 96., 8.),
@@ -276,7 +291,7 @@ impl Page<Kindlia> for SettingsPage {
         };
         let seg = Rect::new(
             side,
-            m.header_h() as i32 + side / 3,
+            (m.header_h() + m.section_gap()) as i32,
             cx.width - 2 * m.margin,
             m.touch,
         );
@@ -291,10 +306,38 @@ impl Page<Kindlia> for SettingsPage {
             self.group,
             10,
         );
-        let mut y = seg.bottom() + side / 2;
-        let row_h = (m.touch as f32 * 1.15) as i32;
+        let mut y = seg.bottom() + m.section_gap() as i32;
+        let row_h = (m.touch as f32 * 1.12) as i32;
         let btn = m.touch as i32;
-        for (i, (field, title)) in fields(self.group).iter().enumerate() {
+        let items = fields(self.group);
+        let editor_reserve = if self.editing.is_some() {
+            TextEditor::height(&m)
+        } else {
+            0
+        };
+        let note_reserve = (m.small * 3.4) as u32;
+        let usable_no_pager = cx
+            .height
+            .saturating_sub(y as u32 + note_reserve + editor_reserve);
+        let rows_no_pager = (usable_no_pager / row_h as u32).max(1) as usize;
+        let (rows, pages) = if items.len() > rows_no_pager && self.editing.is_none() {
+            let usable = cx
+                .height
+                .saturating_sub(y as u32 + m.pager_h() + note_reserve / 2);
+            let rows = (usable / row_h as u32).max(1) as usize;
+            (rows, items.len().div_ceil(rows).max(1))
+        } else {
+            (rows_no_pager.max(items.len()), 1)
+        };
+        self.page = self.page.min(pages - 1);
+        self.last_pages = pages;
+
+        for (i, (field, title)) in items
+            .iter()
+            .enumerate()
+            .skip(self.page * rows)
+            .take(rows)
+        {
             let r = Rect::new(0, y, cx.width, row_h as u32);
             ink.text(
                 frame,
@@ -312,65 +355,115 @@ impl Page<Kindlia> for SettingsPage {
                     btn as u32,
                     btn as u32,
                 );
-                let value_w = (m.body * 2.6) as i32;
+                let value_w = (m.body * 4.5).round() as i32;
                 let value_r = Rect::new(plus.x - value_w, y, value_w as u32, row_h as u32);
                 let minus = Rect::new(value_r.x - btn, plus.y, btn as u32, btn as u32);
-                for (rect, label, enabled, k) in [
-                    (minus, "－", v > min + 0.0001, 0),
-                    (plus, "＋", v < max - 0.0001, 1),
+                for (rect, is_plus, enabled, k) in [
+                    (minus, false, v > min + 0.0001, 0),
+                    (plus, true, v < max - 0.0001, 1),
                 ] {
+                    widgets::sign_button(frame, &theme, &m, rect, is_plus, enabled);
+                    cx.hits.add(id(k), rect).rounded(m.radius).enabled(enabled);
+                }
+                let val_txt = self.value(*field);
+                let fitted_val = ink.fit(
+                    &val_txt,
+                    m.body,
+                    (value_w - (m.margin as i32 / 2).max(16)).max(1) as f32,
+                );
+                ink.text_centered(frame, value_r, &fitted_val, m.body, theme.foreground);
+            } else {
+                use Field::*;
+                let value = self.value(*field);
+                let is_toggle = matches!(
+                    field,
+                    Indent
+                        | Prefetch
+                        | UpdateAuto
+                        | Animation
+                        | Night
+                        | Flash
+                        | ImageFlash
+                        | SleepCover
+                        | Tips
+                        | IgnoreJapanese
+                        | IgnoreAi
+                        | Original
+                        | Translated
+                        | Offline
+                        | Gateway
+                );
+                let is_picker = matches!(
+                    field,
+                    Font | Landscape | UiRefresh | Side | Translation | History
+                );
+                if is_toggle {
+                    let pill_h = (btn * 3 / 5).max((m.small * 1.5) as i32);
+                    let pill_w = (pill_h * 2).max(btn * 3 / 2);
+                    let pill = Rect::new(
+                        cx.width as i32 - side - pill_w,
+                        y + (row_h - pill_h) / 2,
+                        pill_w as u32,
+                        pill_h as u32,
+                    );
+                    widgets::switch_pill(&mut ink, frame, &theme, &m, pill, value == "开");
+                } else if is_picker {
+                    let bw = ((btn * 3) as u32).min(cx.width / 3);
+                    let bh = (btn * 3 / 4).max((m.small * 2.0) as i32);
+                    let sw = Rect::new(
+                        cx.width as i32 - side - bw as i32,
+                        y + (row_h - bh) / 2,
+                        bw,
+                        bh as u32,
+                    );
+                    widgets::select_button(&mut ink, frame, &theme, &m, sw, &value, true);
+                } else {
+                    let bw = ((btn * 2) as u32).max(m.small as u32 * 5);
+                    let bh = (btn * 3 / 4).max((m.small * 2.0) as i32);
+                    let sw = Rect::new(
+                        cx.width as i32 - side - bw as i32,
+                        y + (row_h - bh) / 2,
+                        bw,
+                        bh as u32,
+                    );
+                    let btn_label = match field {
+                        Api | Auth | Forum | GatewayUrl | UpdateR2 => {
+                            if value == "未配置" {
+                                "设置 ›".to_string()
+                            } else {
+                                "已配置 ›".to_string()
+                            }
+                        }
+                        GatewayKey => format!("{value} ›"),
+                        Lock | ChangeLock => {
+                            if lock::pin_set(&self.draft) {
+                                "已设 ›".into()
+                            } else {
+                                "未设 ›".into()
+                            }
+                        }
+                        Scan => format!("扫描 ({value})"),
+                        _ => value,
+                    };
+                    let enabled = !matches!(field, ChangeLock) || lock::pin_set(&self.draft);
+                    let fitted = ink.fit(&btn_label, m.small, (sw.w - m.margin / 2) as f32);
                     widgets::button(
                         &mut ink,
                         frame,
                         &theme,
                         &m,
-                        rect,
-                        label,
+                        sw,
+                        &fitted,
                         if enabled {
                             ButtonStyle::Secondary
                         } else {
                             ButtonStyle::Disabled
                         },
                     );
-                    cx.hits.add(id(k), rect).rounded(m.radius).enabled(enabled);
                 }
-                ink.text_centered(
-                    frame,
-                    value_r,
-                    &self.value(*field),
-                    m.body,
-                    theme.foreground,
-                );
-            } else {
-                let sw = Rect::new(
-                    cx.width as i32 - side - btn * 2,
-                    y + (row_h - btn * 2 / 3) / 2,
-                    (btn * 2) as u32,
-                    (btn * 2 / 3) as u32,
-                );
-                let value = self.value(*field);
-                let on = value == "开"
-                    || matches!(field, Field::GatewayKey) && !self.draft.gateway_key.is_empty()
-                    || matches!(field, Field::Font) && !self.draft.reader_font.is_empty()
-                    || matches!(field, Field::Landscape) && self.draft.landscape
-                    || matches!(field, Field::Translation) && self.draft.translation != "auto";
-                let text = ink.fit(&value, m.small, (sw.w - 2 * m.margin / 3) as f32);
-                widgets::button(
-                    &mut ink,
-                    frame,
-                    &theme,
-                    &m,
-                    sw,
-                    &text,
-                    if on {
-                        ButtonStyle::Primary
-                    } else {
-                        ButtonStyle::Secondary
-                    },
-                );
                 cx.hits
                     .add(id(2), r)
-                    .enabled(!matches!(field, Field::ChangeLock) || lock::pin_set(&self.draft));
+                    .enabled(!matches!(field, ChangeLock) || lock::pin_set(&self.draft));
             }
             frame.fill_rect(
                 Rect::new(side, r.bottom() - 1, cx.width - 2 * m.margin, 1),
@@ -383,9 +476,9 @@ impl Page<Kindlia> for SettingsPage {
         } else {
             match self.group {
                 0 => format!(
-                    "修改即时保存\n字体目录：{}\n当前字体：{}",
-                    cx.app.repo.store.root.join("fonts").display(),
-                    self.value(Field::Font)
+                    "修改即时保存 · 当前字体：{}\n字体目录：{}",
+                    self.value(Field::Font),
+                    cx.app.repo.store.root.join("fonts").display()
                 ),
                 1 => "UI 模式即时生效；全屏翻页/清理间隔/休眠封面重启生效".into(),
                 2 => "日语字号相对正文字号；灰度 0 最深\n参考原文独立设置，不影响译文".into(),
@@ -396,12 +489,17 @@ impl Page<Kindlia> for SettingsPage {
                 ),
             }
         };
+        let note_limit = if pages > 1 {
+            cx.height.saturating_sub(m.pager_h()) as i32
+        } else {
+            cx.height as i32
+        };
         for line in note.lines() {
-            if y + (m.small * 1.5) as i32 > cx.height as i32 {
+            if y + (m.small * 1.5) as i32 > note_limit {
                 break;
             }
             let text = ink.fit(line, m.small, (cx.width - 2 * m.margin) as f32);
-            ink.text(frame, side, y + side / 2, &text, m.small, theme.muted);
+            ink.text(frame, side, y + side / 3, &text, m.small, theme.muted);
             y += (m.small * 1.5) as i32;
         }
         if self.editing.is_some() {
@@ -416,6 +514,9 @@ impl Page<Kindlia> for SettingsPage {
                 "https://…",
                 "确定",
             );
+        }
+        if pages > 1 {
+            pager(cx, frame, self.page, pages, 0);
         }
     }
     fn on_input(&mut self, cx: &mut Cx<Kindlia>, event: &InputEvent) -> Transition<Kindlia> {
@@ -521,10 +622,44 @@ impl Page<Kindlia> for SettingsPage {
             cx.request_redraw(RefreshHint::Ui);
             return Transition::None;
         }
+        if let InputEvent::Gesture(g) = event {
+            if self.editing.is_none() && self.picker.is_none() {
+                match g.kind {
+                    kn_platform::GestureKind::SwipeLeft => {
+                        if self.page + 1 < self.last_pages {
+                            self.page += 1;
+                            cx.request_redraw(RefreshHint::Ui);
+                        } else if self.group + 1 < 5 {
+                            self.group += 1;
+                            self.page = 0;
+                            self.notice.clear();
+                            cx.request_ui_redraw(RefreshHint::Flash);
+                        }
+                        return Transition::None;
+                    }
+                    kn_platform::GestureKind::SwipeRight => {
+                        if self.page > 0 {
+                            self.page -= 1;
+                            cx.request_redraw(RefreshHint::Ui);
+                        } else if self.group > 0 {
+                            self.group -= 1;
+                            self.page = 0;
+                            self.notice.clear();
+                            cx.request_ui_redraw(RefreshHint::Flash);
+                        }
+                        return Transition::None;
+                    }
+                    _ => {}
+                }
+            }
+        }
         match hit(cx, event) {
             Some(1) => return Transition::Back,
+            Some(2) => self.page = self.page.saturating_sub(1),
+            Some(3) => self.page += 1,
             Some(id) if (10..15).contains(&id) => {
                 self.group = (id - 10) as usize;
+                self.page = 0;
                 self.notice.clear();
                 cx.request_ui_redraw(RefreshHint::Clean);
                 return Transition::None;
@@ -538,6 +673,9 @@ impl Page<Kindlia> for SettingsPage {
                             (v + if (id - 100) % 4 == 0 { -step } else { step }).clamp(min, max);
                         match field {
                             FontSize => self.draft.font_size = value.round() as u32,
+                            FontWeight => {
+                                self.draft.font_weight = value.round().clamp(-4.0, 4.0) as i8
+                            }
                             Line => self.draft.line_spacing = (value * 100.0).round() / 100.0,
                             Paragraph => {
                                 self.draft.paragraph_spacing = (value * 100.0).round() / 100.0
@@ -620,6 +758,9 @@ impl Page<Kindlia> for SettingsPage {
                                 ))
                             }
                             Flash => self.draft.page_flash = !self.draft.page_flash,
+                            ImageFlash => {
+                                self.draft.image_page_flash = !self.draft.image_page_flash
+                            }
                             SleepCover => self.draft.sleep_cover = !self.draft.sleep_cover,
                             Tips => {
                                 self.draft.operation_tips = !self.draft.operation_tips;

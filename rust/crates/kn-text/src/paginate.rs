@@ -446,6 +446,7 @@ impl Paginator {
             BlockKind::Image => {
                 let max_image_height = (self.usable_height as f64 * self.params.image_max_ratio.clamp(0.1, 1.0)) as i64;
                 let is_cover = self.params.cover_full_page && !self.seen_image && !self.seen_text;
+                let full_page = block.full_page || is_cover;
                 self.seen_image = true;
                 let (natural_w, natural_h) = if block.width > 0 && block.height > 0 {
                     (block.width, block.height)
@@ -455,7 +456,7 @@ impl Paginator {
                     (0, 0)
                 };
                 let mut image_width = self.usable_width as i64;
-                let image_height = if is_cover {
+                let image_height = if full_page {
                     self.usable_height
                 } else if natural_w > 0 && natural_h > 0 {
                     if self.params.real_image_size && (natural_w as f64) < self.usable_width * 0.5 {

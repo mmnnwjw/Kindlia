@@ -70,10 +70,9 @@ impl<'a> Ink<'a> {
 
     /// 在矩形内水平垂直居中 (超宽时截断加省略号)。
     pub fn text_centered(&mut self, frame: &mut Bitmap, rect: Rect, text: &str, size: f32, color: u8) {
-        let fitted = self.fit(text, size, rect.w as f32);
         let style = self.style(size);
+        let (fitted, w) = self.fonts.fit_width(text, &style, rect.w as f32);
         let m = self.fonts.line_metrics(&style);
-        let w = self.fonts.measure(&fitted, &style);
         let x = rect.x as f32 + (rect.w as f32 - w) / 2.0;
         let line_h = m.ascent + m.descent;
         let baseline = rect.y as f32 + (rect.h as f32 - line_h) / 2.0 + m.ascent;
@@ -88,21 +87,21 @@ impl<'a> Ink<'a> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ButtonStyle {
-    /// 黑底白字 (主要操作)
+    /// 浅灰底 + 加粗实线框 + 深色字 (主要/选中操作; 避免大面积纯黑填充造成残影)
     Primary,
-    /// 白底黑框 (次要操作)
+    /// 背景底 + 细灰框 + 深色字 (次要操作)
     Secondary,
-    /// 不可用 (灰字)
+    /// 不可用 (灰框灰字)
     Disabled,
 }
 
 pub fn button(ink: &mut Ink, frame: &mut Bitmap, theme: &Theme, m: &Metrics, rect: Rect, label: &str, style: ButtonStyle) {
-    let (fill, text) = match style {
-        ButtonStyle::Primary => (theme.foreground, theme.background),
-        ButtonStyle::Secondary => (theme.background, theme.foreground),
-        ButtonStyle::Disabled => (theme.background, theme.muted),
+    let (fill, outline, lw, text) = match style {
+        ButtonStyle::Primary => (theme.light, theme.foreground, (4.0 * m.scale).round().max(3.0) as u32, theme.foreground),
+        ButtonStyle::Secondary => (theme.background, theme.muted, 2, theme.foreground),
+        ButtonStyle::Disabled => (theme.background, theme.mid, 2, theme.muted),
     };
-    frame.rounded_rect(rect, m.radius, Some(fill), Some(theme.foreground), 2);
+    frame.rounded_rect(rect, m.radius, Some(fill), Some(outline), lw);
     ink.text_centered(frame, rect.inflate(-8), label, m.small, text);
 }
 
@@ -170,6 +169,7 @@ pub fn header_with_icon(ink: &mut Ink, frame: &mut Bitmap, theme: &Theme, m: &Me
     let side = h as i32 + m.margin as i32;
     let title_rect = Rect::new(side, 0, (right as i32 - side).max(0) as u32, h);
     ink.text_centered(frame, title_rect, title, m.title, theme.foreground);
+    frame.fill_rect(Rect::new(0, bar.bottom() - 1, frame.width(), 1), theme.mid);
     bar
 }
 
@@ -203,6 +203,10 @@ impl Metrics {
     pub fn option_h(&self) -> u32 {
         (self.touch as f32 * 1.48).round() as u32
     }
+
+    pub fn section_gap(&self) -> u32 {
+        (self.margin / 3).max(8)
+    }
 }
 
 /// 底部标签栏。标签的命中 id 为 first_id + 序号。返回标签栏矩形。
@@ -211,21 +215,22 @@ pub fn tab_bar(ink: &mut Ink, frame: &mut Bitmap, hits: &mut Hits, theme: &Theme
     let h = m.tab_bar_h();
     let bar = Rect::new(0, frame.height() as i32 - h as i32, frame.width(), h);
     frame.fill_rect(bar, theme.background);
-    frame.fill_rect(Rect::new(0, bar.y, bar.w, 2), theme.foreground);
+    frame.fill_rect(Rect::new(0, bar.y, bar.w, 2), theme.mid);
     let n = tabs.len().max(1) as i32;
     let pad = (m.margin / 4) as i32;
     let cell_w = bar.w as i32 / n;
+    let ind_h = (8.0 * m.scale).round().max(5.0) as u32;
     for (i, label) in tabs.iter().enumerate() {
         let cell = Rect::new(i as i32 * cell_w, bar.y + 2, cell_w as u32, h - 2);
-        let pill = Rect::new(cell.x + pad, cell.y + pad, (cell_w - 2 * pad) as u32, h - 2 - 2 * pad as u32);
+        let ind = Rect::new(cell.x + pad, bar.y + 2, (cell_w - 2 * pad).max(1) as u32, ind_h);
         if i == active {
-            frame.rounded_rect(pill, m.radius, Some(theme.foreground), None, 0);
-            ink.text_centered(frame, pill, label, m.body, theme.background);
-        } else {
+            frame.rounded_rect(ind, ind_h / 2, Some(theme.foreground), None, 0);
             ink.text_centered(frame, cell, label, m.body, theme.foreground);
+        } else {
+            ink.text_centered(frame, cell, label, m.body, theme.muted);
         }
-        // 整格可点, 按下只反相中间的圆角块 (与选中样式同形)
-        hits.add(HitId(first_id + i as u32), cell).feedback_shape(pill, m.radius);
+        // 整格可点, 按下只反相顶部指示条 (极小纯黑白块, 不留残影)
+        hits.add(HitId(first_id + i as u32), cell).feedback_shape(ind, ind_h / 2);
     }
     bar
 }
@@ -341,8 +346,8 @@ pub fn pager_with_label(ink: &mut Ink, frame: &mut Bitmap, hits: &mut Hits, them
     ink.text_centered(frame, prev, "上一页", m.small, if has_prev { theme.foreground } else { theme.mid });
     ink.text_centered(frame, next, "下一页", m.small, if has_next { theme.foreground } else { theme.mid });
     ink.text_centered(frame, Rect::new(prev.right(), rect.y, (next.x - prev.right()).max(0) as u32, rect.h), label, m.small, theme.muted);
-    hits.add(prev_id, prev).enabled(has_prev);
-    hits.add(next_id, next).enabled(has_next);
+    hits.add(prev_id, prev).enabled(has_prev).no_feedback();
+    hits.add(next_id, next).enabled(has_next).no_feedback();
 }
 
 /// 分段选择: 等宽按钮, 当前项为 Primary。命中 id 为 first_id + 序号。
@@ -364,7 +369,7 @@ pub fn card(frame: &mut Bitmap, theme: &Theme, m: &Metrics, rect: Rect) {
     frame.rounded_rect(rect, m.radius, Some(theme.background), Some(theme.foreground), 2);
 }
 
-/// 模态对话框: 居中卡片 (80% 宽), 标题 + 若干行文字 + 底部按钮行。
+/// 模态对话框: 居中卡片 (80% 宽), 标题 + 若干行文字 + 底部按钮行 (超过 3 个时每行 2 个折行)。
 /// 先登记一个覆盖全屏、无反馈的命中区域 (id = u32::MAX) 吞掉框外点击, 再登记按钮。返回对话框矩形。
 #[allow(clippy::too_many_arguments)]
 pub fn dialog(ink: &mut Ink, frame: &mut Bitmap, hits: &mut Hits, theme: &Theme, m: &Metrics, title: &str, lines: &[&str], buttons: &[(&str, HitId, ButtonStyle)]) -> Rect {
@@ -375,7 +380,11 @@ pub fn dialog(ink: &mut Ink, frame: &mut Bitmap, hits: &mut Hits, theme: &Theme,
     let line_h = (m.body * 1.5) as i32;
     let title_h = if title.is_empty() { 0 } else { (m.title * 1.5) as i32 };
     let btn_h = m.touch as i32;
-    let h = pad + title_h + line_h * lines.len() as i32 + pad / 2 + btn_h + pad;
+    let gap = pad / 2;
+    let cols = if buttons.len() <= 3 { buttons.len().max(1) } else { 2 };
+    let rows = buttons.len().max(1).div_ceil(cols) as i32;
+    let btns_h = rows * btn_h + (rows - 1) * gap;
+    let h = pad + title_h + line_h * lines.len() as i32 + gap + btns_h + pad;
     let rect = Rect::new((fw - w) as i32 / 2, (fh as i32 - h) / 2, w, h as u32);
     hits.add(HitId(u32::MAX), frame.bounds()).no_feedback();
     frame.rounded_rect(rect, m.radius, Some(theme.background), Some(theme.foreground), 3);
@@ -390,27 +399,30 @@ pub fn dialog(ink: &mut Ink, frame: &mut Bitmap, hits: &mut Hits, theme: &Theme,
         ink.text_centered(frame, Rect::new(rect.x + pad, y, inner as u32, line_h as u32), &t, m.body, theme.foreground);
         y += line_h;
     }
-    y += pad / 2;
-    let n = buttons.len().max(1) as i32;
-    let gap = pad / 2;
-    let bw = ((inner - gap * (n - 1)) / n).max(0) as u32;
-    for (i, (label, id, style)) in buttons.iter().enumerate() {
-        let r = Rect::new(rect.x + pad + i as i32 * (bw as i32 + gap), y, bw, btn_h as u32);
-        button(ink, frame, theme, m, r, label, *style);
-        hits.add(*id, r).rounded(m.radius);
+    y += gap;
+    for chunk in buttons.chunks(cols) {
+        let n = chunk.len() as i32;
+        let bw = ((inner - gap * (n - 1)) / n).max(0) as u32;
+        for (i, (label, id, style)) in chunk.iter().enumerate() {
+            let r = Rect::new(rect.x + pad + i as i32 * (bw as i32 + gap), y, bw, btn_h as u32);
+            button(ink, frame, theme, m, r, label, *style);
+            hits.add(*id, r).rounded(m.radius);
+        }
+        y += btn_h + gap;
     }
     rect
 }
 
-/// 提示条: 反色圆角条, 水平居中, 底边在 bottom。
+/// 提示条: 白底粗边框圆角条, 水平居中, 底边在 bottom (避免实心黑块退场残影)。
 pub fn toast(ink: &mut Ink, frame: &mut Bitmap, theme: &Theme, m: &Metrics, text: &str, bottom: i32) -> Rect {
     let max_w = frame.width() - 2 * m.margin;
     let text = ink.fit(text, m.small, (max_w - 2 * m.margin) as f32);
     let w = (ink.width(&text, m.small).ceil() as u32 + 2 * m.margin).min(max_w);
     let h = (m.small * 2.2) as u32;
     let rect = Rect::new((frame.width() - w) as i32 / 2, bottom - h as i32, w, h);
-    frame.rounded_rect(rect, h / 2, Some(theme.foreground), None, 0);
-    ink.text_centered(frame, rect, &text, m.small, theme.background);
+    let lw = (3.0 * m.scale).round().max(2.0) as u32;
+    frame.rounded_rect(rect, h / 2, Some(theme.background), Some(theme.foreground), lw);
+    ink.text_centered(frame, rect, &text, m.small, theme.foreground);
     rect
 }
 
@@ -460,17 +472,139 @@ pub fn wrap(ink: &Ink, text: &str, size: f32, max_width: f32) -> Vec<String> {
 /// 选项胶囊按钮: 内边距居中两行 (顶部 muted 标签 + 底部 foreground 值), 不与圆角边框碰撞。
 #[allow(clippy::too_many_arguments)]
 pub fn option_button(ink: &mut Ink, frame: &mut Bitmap, hits: &mut Hits, theme: &Theme, m: &Metrics, rect: Rect, name: &str, value: &str, id: HitId) {
-    frame.rounded_rect(rect, m.radius, Some(theme.background), Some(theme.foreground), 2);
-    let pad = (m.margin / 6).max(6) as i32;
+    frame.rounded_rect(rect, m.radius, Some(theme.background), Some(theme.muted), 2);
+    let pad = (m.margin / 5).max(8) as i32;
     let inner = rect.inflate(-pad);
-    let name_h = (m.tiny * 1.25).round() as i32;
-    let val_h = (m.small * 1.25).round() as i32;
-    let gap = (m.tiny * 0.35).round() as i32;
+    let name_h = (m.tiny * 1.15).round() as i32;
+    let val_h = (m.small * 1.15).round() as i32;
+    let gap = (m.tiny * 0.25).round().max(2.0) as i32;
     let total = name_h + gap + val_h;
     let top = inner.y + ((inner.h as i32 - total) / 2).max(0);
-    ink.text_centered(frame, Rect::new(inner.x, top, inner.w, name_h.max(1) as u32), name, m.tiny, theme.muted);
-    ink.text_centered(frame, Rect::new(inner.x, top + name_h + gap, inner.w, val_h.max(1) as u32), value, m.small, theme.foreground);
+    let fitted_name = ink.fit(name, m.tiny, inner.w.max(1) as f32);
+    let fitted_val = ink.fit(value, m.small, inner.w.max(1) as f32);
+    ink.text_centered(frame, Rect::new(inner.x, top, inner.w, name_h.max(1) as u32), &fitted_name, m.tiny, theme.muted);
+    ink.text_centered(frame, Rect::new(inner.x, top + name_h + gap, inner.w, val_h.max(1) as u32), &fitted_val, m.small, theme.foreground);
     hits.add(id, rect).rounded(m.radius);
+}
+
+/// 矢量右箭头 `›`，避免不同字体对符号的字形宽度与高度差异。
+pub fn chevron_right(frame: &mut Bitmap, rect: Rect, scale: f32, color: u8) {
+    let cx = rect.x as f32 + rect.w as f32 / 2.0;
+    let cy = rect.y as f32 + rect.h as f32 / 2.0;
+    let half = (rect.w.min(rect.h) as f32 * 0.24).max(5.0);
+    let thick = (3.2 * scale).max(2.0);
+    frame.line(cx - half * 0.45, cy - half, cx + half * 0.45, cy, thick, color);
+    frame.line(cx + half * 0.45, cy, cx - half * 0.45, cy + half, thick, color);
+}
+
+/// 墨水屏低残影胶囊开关：开启浅灰底加粗框 + 右深色钮 + 左「开」；关闭白底细灰框 + 左灰钮 + 右「关」。
+pub fn switch_pill(ink: &mut Ink, frame: &mut Bitmap, theme: &Theme, m: &Metrics, rect: Rect, on: bool) {
+    let r = (rect.h / 2).max(m.radius);
+    let knob = (rect.h as i32 - (12.0 * m.scale).round().max(8.0) as i32).max(12) as u32;
+    let inset = ((rect.h - knob) / 2) as i32;
+    if on {
+        let lw = (3.0 * m.scale).round().max(2.0) as u32;
+        frame.rounded_rect(rect, r, Some(theme.light), Some(theme.foreground), lw);
+        let kr = Rect::new(rect.right() - inset - knob as i32, rect.y + inset, knob, knob);
+        frame.rounded_rect(kr, knob / 2, Some(theme.foreground), None, 0);
+        let label_r = Rect::new(rect.x + inset, rect.y, (kr.x - rect.x - inset).max(1) as u32, rect.h);
+        ink.text_centered(frame, label_r, "开", m.small, theme.foreground);
+    } else {
+        frame.rounded_rect(rect, r, Some(theme.background), Some(theme.muted), 2);
+        let kr = Rect::new(rect.x + inset, rect.y + inset, knob, knob);
+        frame.rounded_rect(kr, knob / 2, Some(theme.muted), None, 0);
+        let label_r = Rect::new(kr.right(), rect.y, (rect.right() - inset - kr.right()).max(1) as u32, rect.h);
+        ink.text_centered(frame, label_r, "关", m.small, theme.muted);
+    }
+}
+
+/// 带右侧下拉小三角 `▾` 的次要圆角选择按钮。
+pub fn select_button(ink: &mut Ink, frame: &mut Bitmap, theme: &Theme, m: &Metrics, rect: Rect, label: &str, enabled: bool) {
+    let fg = if enabled { theme.foreground } else { theme.muted };
+    let border = if enabled { theme.muted } else { theme.mid };
+    frame.rounded_rect(rect, m.radius, Some(theme.background), Some(border), 2);
+    let pad = (m.margin / 4).max(8) as i32;
+    let tri = (m.small * 0.42).round().max(8.0) as i32;
+    let tri_space = tri + pad * 2;
+    let text_rect = Rect::new(
+        rect.x + pad,
+        rect.y,
+        (rect.w as i32 - pad - tri_space).max(1) as u32,
+        rect.h,
+    );
+    let fitted = ink.fit(label, m.small, text_rect.w as f32);
+    ink.text_centered(frame, text_rect, &fitted, m.small, fg);
+    let cx = rect.right() - pad - tri / 2;
+    let cy = rect.y + rect.h as i32 / 2;
+    let thick = (2.8 * m.scale).max(2.0);
+    let half_w = tri as f32 * 0.55;
+    let half_h = tri as f32 * 0.35;
+    frame.line(cx as f32 - half_w, cy as f32 - half_h, cx as f32, cy as f32 + half_h, thick, fg);
+    frame.line(cx as f32, cy as f32 + half_h, cx as f32 + half_w, cy as f32 - half_h, thick, fg);
+}
+
+/// 带圆形拇指滑块的轨道绘制（供滑条行与阅读器章内进度条共用）。
+pub fn slider_track(frame: &mut Bitmap, theme: &Theme, m: &Metrics, area: Rect, ratio: f32) {
+    let knob = (area.h as f32 * 0.42).max(20.0 * m.scale).round() as i32;
+    let track_h = (10.0 * m.scale).max(8.0) as i32;
+    let track = track_rect(area, knob);
+    let ty = area.y + (area.h as i32 - track_h) / 2;
+    let clamped = ratio.clamp(0.0, 1.0);
+    progress_bar(frame, theme, Rect::new(track.x, ty, track.w, track_h as u32), clamped);
+    let fx = track.x + (track.w as f32 * clamped).round() as i32;
+    let k = Rect::new(fx - knob / 2, area.y + (area.h as i32 - knob) / 2, knob as u32, knob as u32);
+    frame.rounded_rect(k, knob as u32 / 2, Some(theme.background), Some(theme.foreground), 3);
+}
+
+/// 持久搜索栏：左侧矢量放大镜 + 关键词/占位符 + 非空时右侧独立可点清空 `×`。
+#[allow(clippy::too_many_arguments)]
+pub fn search_bar(ink: &mut Ink, frame: &mut Bitmap, hits: &mut Hits, theme: &Theme, m: &Metrics, rect: Rect, query: &str, placeholder: &str, bar_id: HitId, clear_id: HitId) {
+    frame.rounded_rect(rect, m.radius, Some(theme.background), Some(theme.muted), 2);
+    let h = rect.h as f32;
+    let line = (3.2 * m.scale).max(2.2);
+    let icon_r = (h * 0.16).max(8.0);
+    let cx = rect.x as f32 + h * 0.46 - icon_r * 0.2;
+    let cy = rect.y as f32 + h * 0.48 - icon_r * 0.2;
+    let steps = 20;
+    for i in 0..steps {
+        let a0 = i as f32 / steps as f32 * std::f32::consts::TAU;
+        let a1 = (i + 1) as f32 / steps as f32 * std::f32::consts::TAU;
+        frame.line(
+            cx + icon_r * a0.cos(),
+            cy + icon_r * a0.sin(),
+            cx + icon_r * a1.cos(),
+            cy + icon_r * a1.sin(),
+            line,
+            theme.muted,
+        );
+    }
+    let d = icon_r * std::f32::consts::FRAC_1_SQRT_2;
+    frame.line(cx + d, cy + d, cx + d + icon_r * 0.65, cy + d + icon_r * 0.65, line * 1.2, theme.muted);
+
+    let text_x = rect.x + (h * 0.82).round() as i32;
+    let has_query = !query.trim().is_empty();
+    let clear_w = if has_query { rect.h as i32 } else { (m.margin / 3).max(8) as i32 };
+    let text_w = (rect.right() - clear_w - text_x).max(1) as f32;
+    let (shown, color) = if has_query {
+        (ink.fit(query, m.small, text_w), theme.foreground)
+    } else {
+        (ink.fit(placeholder, m.small, text_w), theme.muted)
+    };
+    let text_y = rect.y + (rect.h as i32 - (m.small * 1.25) as i32) / 2;
+    ink.text(frame, text_x, text_y, &shown, m.small, color);
+    if has_query {
+        let clear_rect = Rect::new(rect.right() - rect.h as i32, rect.y, rect.h, rect.h);
+        let x_half = (h * 0.14).max(7.0);
+        let x_cx = clear_rect.x as f32 + clear_rect.w as f32 / 2.0;
+        let x_cy = clear_rect.y as f32 + clear_rect.h as f32 / 2.0;
+        frame.line(x_cx - x_half, x_cy - x_half, x_cx + x_half, x_cy + x_half, line, theme.muted);
+        frame.line(x_cx + x_half, x_cy - x_half, x_cx - x_half, x_cy + x_half, line, theme.muted);
+        let main_rect = Rect::new(rect.x, rect.y, (clear_rect.x - rect.x).max(1) as u32, rect.h);
+        hits.add(bar_id, main_rect).rounded(m.radius);
+        hits.add(clear_id, clear_rect).rounded(m.radius);
+    } else {
+        hits.add(bar_id, rect).rounded(m.radius);
+    }
 }
 
 /// 胶囊进度条 (ratio 夹在 0.0..=1.0)。
@@ -492,7 +626,7 @@ pub fn progress_bar(frame: &mut Bitmap, theme: &Theme, rect: Rect, ratio: f32) {
 
 /// −/＋ 按钮: 符号用矩形画 (系统字体里的全角 −/＋ 太小, 半角又太细)。
 pub fn sign_button(frame: &mut Bitmap, theme: &Theme, m: &Metrics, rect: Rect, plus: bool, enabled: bool) {
-    frame.rounded_rect(rect, m.radius, Some(theme.background), Some(theme.foreground), 2);
+    frame.rounded_rect(rect, m.radius, Some(theme.background), Some(if enabled { theme.muted } else { theme.mid }), 2);
     let color = if enabled { theme.foreground } else { theme.muted };
     let len = (rect.w.min(rect.h) as f32 * 0.36) as i32;
     let thick = (4.0 * m.scale).max(3.0) as i32;
@@ -513,8 +647,6 @@ pub fn track_rect(area: Rect, knob: i32) -> Rect {
 pub fn slider_row(ink: &mut Ink, frame: &mut Bitmap, hits: &mut Hits, theme: &Theme, m: &Metrics, area: Rect, label: &str, value_text: &str, label_w: i32, value: i32, max: i32, down_id: HitId, slider_id: HitId, up_id: HitId) {
     let btn = area.h as i32;
     let gap = (m.margin as f32 * 0.5) as i32;
-    let knob = (btn as f32 * 0.42) as i32;
-    let track_h = (10.0 * m.scale).max(8.0) as i32;
     if label_w > 0 {
         let text_y = area.y + (btn - (m.small * 1.25) as i32) / 2;
         ink.text(frame, area.x, text_y, label, m.small, theme.foreground);
@@ -529,13 +661,8 @@ pub fn slider_row(ink: &mut Ink, frame: &mut Bitmap, hits: &mut Hits, theme: &Th
     hits.add(up_id, plus).rounded(m.radius).enabled(value < max);
 
     let slider_area = Rect::new(minus.right() + gap, area.y, (plus.x - gap - minus.right() - gap).max(1) as u32, btn as u32);
-    let track = track_rect(slider_area, knob);
-    let ty = area.y + (btn - track_h) / 2;
     let ratio = if max > 0 { value as f32 / max as f32 } else { 0.0 };
-    progress_bar(frame, theme, Rect::new(track.x, ty, track.w, track_h as u32), ratio);
-    let fx = track.x + (track.w as f32 * ratio.clamp(0.0, 1.0)).round() as i32;
-    let k = Rect::new(fx - knob / 2, area.y + (btn - knob) / 2, knob as u32, knob as u32);
-    frame.rounded_rect(k, knob as u32 / 2, Some(theme.background), Some(theme.foreground), 3);
+    slider_track(frame, theme, m, slider_area, ratio);
     hits.add(slider_id, slider_area).no_feedback();
 }
 

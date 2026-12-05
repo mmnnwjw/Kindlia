@@ -5,6 +5,7 @@ mod cover_cache;
 pub mod covers;
 pub mod crash;
 pub mod epub;
+pub mod favored_export;
 pub mod fonts;
 pub mod formatting;
 pub mod gateway;
@@ -17,6 +18,7 @@ pub mod pages;
 pub mod paragraphs;
 pub mod progress;
 pub mod repository;
+pub mod screenshots;
 pub mod sleep;
 pub mod stats;
 pub mod store;
@@ -161,7 +163,8 @@ impl App for Kindlia {
         glyphs: &mut kn_render::GlyphCache,
         text: &str,
     ) {
-        let bottom = frame.height() as i32 - self.metrics.margin as i32;
+        let bottom =
+            frame.height() as i32 - self.metrics.tab_bar_h() as i32 - self.metrics.margin as i32 / 2;
         let mut ink = kn_ui::widgets::Ink {
             fonts,
             glyphs,
@@ -179,6 +182,14 @@ impl App for Kindlia {
         } else {
             kn_ui::UiRefreshMode::Smooth
         }
+    }
+    fn shortcuts_enabled(&self) -> bool {
+        !((pages::lock::pin_set(&self.config) && !self.unlocked)
+            || self.lock_showing
+            || self.lock_pending)
+    }
+    fn screenshot(&mut self, frame: &kn_render::Bitmap) -> Option<String> {
+        screenshots::capture(&self.repo.store.root, frame)
     }
     fn on_start(cx: &mut kn_ui::Cx<Self>) {
         history::start(cx);

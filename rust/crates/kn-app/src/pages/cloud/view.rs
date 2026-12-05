@@ -63,6 +63,19 @@ impl CloudPage {
                     if !published.is_empty() {
                         meta.insert(1, format!("最新出版于 {}", &published[..10]));
                     }
+                    let volumes_label = format!("选卷 ({volumes})");
+                    let favored_label = if v["favored"].as_str().is_some() {
+                        "移出收藏"
+                    } else {
+                        "加入书架"
+                    };
+                    let mut actions: Vec<(&str, u32, bool)> = Vec::new();
+                    if self.wenku_resume.is_some() {
+                        actions.push(("继续阅读", 42, !self.loading));
+                    }
+                    actions.push((&volumes_label, 40, !self.loading));
+                    actions.push((favored_label, 10, !self.loading));
+                    actions.push(("评论", 11, !self.loading));
                     detail::render(
                         cx,
                         frame,
@@ -71,26 +84,16 @@ impl CloudPage {
                             author: &author,
                             meta: &meta,
                             intro: &string(&v, "introduction"),
-                            notice: if self.loading {
+                            notice: if !self.notice.is_empty() {
+                                &self.notice
+                            } else if self.loading {
                                 "下载/加载中…"
                             } else {
-                                &self.notice
+                                ""
                             },
                         },
                         self.covers.get(&cover_key).and_then(|b| b.as_ref()),
-                        &[
-                            ("选卷阅读", 40, !self.loading),
-                            (
-                                if v["favored"].as_str().is_some() {
-                                    "移出收藏"
-                                } else {
-                                    "加入书架"
-                                },
-                                10,
-                                !self.loading,
-                            ),
-                            ("评论", 11, !self.loading),
-                        ],
+                        &actions,
                         41,
                     );
                     return;
@@ -130,7 +133,7 @@ impl CloudPage {
             if self.searching {
                 header(cx, frame, "搜索文库小说", true);
             } else {
-                search_header(cx, frame, "发现", !self.root, 10);
+                header(cx, frame, "发现", !self.root);
             }
         } else {
             header(
@@ -145,9 +148,10 @@ impl CloudPage {
             );
         }
         let m = cx.app.metrics;
+        let gap = m.section_gap();
         let w = cx.width;
         let cell = w / 3;
-        let y = m.header_h();
+        let y = m.header_h() + gap;
         let actions = match self.mode {
             Mode::Wenku(..) => ["搜索", "分级", "刷新"],
             Mode::WenkuBook(..) => ["云收藏", "书籍评论", "刷新"],
@@ -159,20 +163,39 @@ impl CloudPage {
         };
         let list_top = if self.book_catalog && matches!(self.mode, Mode::WenkuBook(_)) {
             if self.loading || !self.notice.is_empty() {
+                let text_h = if self.download_progress.is_some() {
+                    (m.touch as f32 * 0.65).round() as u32
+                } else {
+                    m.touch
+                };
                 label(
                     cx,
                     frame,
-                    Rect::new(0, y as i32, w, m.touch),
-                    if self.loading {
+                    Rect::new(0, y as i32, w, text_h),
+                    if self.notice.is_empty() && self.loading {
                         "正在下载并解析…"
                     } else {
                         &self.notice
                     },
                     true,
                 );
+                if let Some(ratio) = self.download_progress {
+                    let bar_h = (8.0 * m.scale).round().max(6.0) as u32;
+                    widgets::progress_bar(
+                        frame,
+                        &cx.theme,
+                        Rect::new(
+                            m.margin as i32,
+                            (y + text_h + 4) as i32,
+                            w - 2 * m.margin,
+                            bar_h,
+                        ),
+                        ratio,
+                    );
+                }
                 y + m.touch
             } else {
-                y + (m.margin / 4).max(4)
+                y
             }
         } else if matches!(self.mode, Mode::Wenku(..)) && self.searching {
             let level = if let Mode::Wenku(_, l) = self.mode {
@@ -180,16 +203,61 @@ impl CloudPage {
             } else {
                 0
             };
-            option_button(
-                cx,
-                frame,
-                Rect::new(m.margin as i32, y as i32, w - 2 * m.margin, m.option_h()),
-                "分级",
-                WENKU_LEVELS[level.min(6)],
-                11,
-            );
-            y + m.option_h()
+            let q = if let Mode::Wenku(q, _) = &self.mode {
+                q.as_str()
+            } else {
+                ""
+            };
+            if !self.editing {
+                let inner_w = w - 2 * m.margin;
+                let cell_gap = (m.margin / 4).max(8);
+                let level_w = (inner_w as f32 * 0.34).round() as u32;
+                let bar_w = inner_w.saturating_sub(level_w + cell_gap);
+                search_bar(
+                    cx,
+                    frame,
+                    Rect::new(m.margin as i32, y as i32, bar_w, m.touch),
+                    q,
+                    "点按输入文库关键词",
+                    10,
+                    29,
+                );
+                select_button(
+                    cx,
+                    frame,
+                    Rect::new(
+                        (m.margin + bar_w + cell_gap) as i32,
+                        y as i32,
+                        level_w,
+                        m.touch,
+                    ),
+                    WENKU_LEVELS[level.min(6)],
+                    11,
+                    !self.loading,
+                );
+                y + m.touch + gap
+            } else {
+                select_button(
+                    cx,
+                    frame,
+                    Rect::new(m.margin as i32, y as i32, w - 2 * m.margin, m.touch),
+                    &format!("分级：{}", WENKU_LEVELS[level.min(6)]),
+                    11,
+                    !self.loading,
+                );
+                y + m.touch + gap
+            }
         } else if matches!(self.mode, Mode::Wenku(..)) {
+            let level = if let Mode::Wenku(_, l) = self.mode {
+                l as usize
+            } else {
+                0
+            };
+            let q = if let Mode::Wenku(q, _) = &self.mode {
+                q.as_str()
+            } else {
+                ""
+            };
             let mut ink = Ink {
                 fonts: cx.fonts,
                 glyphs: cx.glyphs,
@@ -206,7 +274,35 @@ impl CloudPage {
                 1,
                 60_000,
             );
-            y + m.touch
+            let y2 = y + m.touch + gap / 2;
+            let bar_h = (m.touch as f32 * 0.92).round() as u32;
+            let inner_w = w - 2 * m.margin;
+            let cell_gap = (m.margin / 4).max(8);
+            let level_w = (inner_w as f32 * 0.34).round() as u32;
+            let bar_w = inner_w.saturating_sub(level_w + cell_gap);
+            search_bar(
+                cx,
+                frame,
+                Rect::new(m.margin as i32, y2 as i32, bar_w, bar_h),
+                q,
+                "搜索文库小说…",
+                10,
+                29,
+            );
+            select_button(
+                cx,
+                frame,
+                Rect::new(
+                    (m.margin + bar_w + cell_gap) as i32,
+                    y2 as i32,
+                    level_w,
+                    bar_h,
+                ),
+                WENKU_LEVELS[level.min(6)],
+                11,
+                !self.loading,
+            );
+            y2 + bar_h + gap
         } else if matches!(self.mode, Mode::Comments(..)) {
             button(
                 cx,
@@ -216,7 +312,7 @@ impl CloudPage {
                 10,
                 !self.loading,
             );
-            y + m.touch
+            y + m.touch + gap
         } else if matches!(self.mode, Mode::Favorites(..)) {
             y
         } else if matches!(self.mode, Mode::Rank(..)) {
@@ -231,11 +327,19 @@ impl CloudPage {
             };
             let n = fields.len().max(1) as u32;
             let height = m.option_h();
+            let inner_w = w - 2 * m.margin;
+            let cell_gap = (m.margin / 4).max(8);
+            let total_gap = cell_gap * n.saturating_sub(1);
+            let cw = inner_w.saturating_sub(total_gap) / n;
             for (i, field) in fields.iter().enumerate() {
                 let (name, options, selected) = self.rank_choices(*field);
                 let value = options.get(selected).map(String::as_str).unwrap_or("");
-                let rx = (i as u32 * w / n) as i32;
-                let rw = ((i as u32 + 1) * w / n) as i32 - rx;
+                let rx = (m.margin + i as u32 * (cw + cell_gap)) as i32;
+                let rw = if i + 1 == fields.len() {
+                    (w - m.margin) as i32 - rx
+                } else {
+                    cw as i32
+                };
                 option_button(
                     cx,
                     frame,
@@ -245,17 +349,37 @@ impl CloudPage {
                     80 + *field as u32,
                 );
             }
-            y + height
+            y + height + gap
         } else if matches!(self.mode, Mode::History) {
-            button(
-                cx,
-                frame,
-                Rect::new(m.margin as i32, y as i32, w - 2 * m.margin, m.touch),
-                "清除历史",
-                11,
-                !self.loading,
-            );
-            y + m.touch
+            if !cx.app.repo.api.signed_in() {
+                y
+            } else {
+                let inner_w = w - 2 * m.margin;
+                let cell_gap = (m.margin / 3).max(10);
+                let bw = (inner_w - cell_gap) / 2;
+                let pause_label = match self.history_paused {
+                    Some(true) => "恢复云端记录",
+                    Some(false) => "暂停云端记录",
+                    None => "暂停/恢复记录",
+                };
+                button(
+                    cx,
+                    frame,
+                    Rect::new(m.margin as i32, y as i32, bw, m.touch),
+                    pause_label,
+                    10,
+                    !self.loading,
+                );
+                button(
+                    cx,
+                    frame,
+                    Rect::new((m.margin + bw + cell_gap) as i32, y as i32, bw, m.touch),
+                    "清除历史",
+                    11,
+                    !self.loading,
+                );
+                y + m.touch + gap
+            }
         } else {
             for (i, t) in actions.iter().enumerate() {
                 button(
@@ -328,6 +452,8 @@ impl CloudPage {
                 },
                 if self.loading {
                     None
+                } else if matches!(self.mode, Mode::History) && !cx.app.repo.api.signed_in() {
+                    Some(("去登录", 99))
                 } else {
                     Some(("重试", 98))
                 },
@@ -464,6 +590,18 @@ impl CloudPage {
             }
         } else {
             let h = TextEditor::height(&m);
+            let editor_top = cx.height.saturating_sub(h);
+            if matches!(self.mode, Mode::Wenku(..)) && self.searching && editor_top > list_top + gap {
+                let history = cx.app.repo.store.search_history();
+                draw_search_history(
+                    cx,
+                    frame,
+                    Rect::new(0, list_top as i32, w, editor_top - list_top - gap / 2),
+                    &history,
+                    400,
+                    420,
+                );
+            }
             let mut ink = kn_ui::widgets::Ink {
                 fonts: cx.fonts,
                 glyphs: cx.glyphs,
@@ -475,9 +613,9 @@ impl CloudPage {
                 cx.hits,
                 &cx.theme,
                 &m,
-                Rect::new(0, cx.height.saturating_sub(h) as i32, w, h),
+                Rect::new(0, editor_top as i32, w, h),
                 "输入内容",
-                "确定",
+                if self.searching { "搜索" } else { "确定" },
             );
         }
         if let Some((tip, when)) = self.active_tip() {
