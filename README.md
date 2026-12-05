@@ -10,10 +10,10 @@ Novelia（轻小说机翻机器人）的纯 Rust Kindle 墨水屏原生阅读客
 [![Rust](https://img.shields.io/badge/rust-2021%20edition-lightgrey.svg)]()
 
 <p align="center">
-  <img src="docs/images/shelf.png" width="23%" alt="书架：继续阅读与云端收藏夹">
-  <img src="docs/images/reader.png" width="23%" alt="阅读器：译文排版与首行缩进">
-  <img src="docs/images/reader-menu.png" width="23%" alt="阅读菜单：目录、进度与阅读调节">
-  <img src="docs/images/stats.png" width="23%" alt="阅读统计：阅读时长、页数与书籍排行">
+  <img src="https://chn.picui.cn/20212/2026/12/06/6b144ca3c527e.png" width="23%" alt="书架：继续阅读与云端收藏夹">
+  <img src="https://chn.picui.cn/20212/2026/12/06/6b144ca438066.png" width="23%" alt="阅读器：译文排版与首行缩进">
+  <img src="https://chn.picui.cn/20212/2026/12/06/6b144ca3a141a.png" width="23%" alt="阅读菜单：目录、进度与阅读调节">
+  <img src="https://free.picui.cn/free/20212/2026/10/30/6ae44ac7e01d4.png" width="23%" alt="阅读统计：阅读时长、页数与书籍排行">
 </p>
 
 [快速安装](#快速安装) • [核心能力](#核心能力) • [反代与更新](#反代网关与应用内更新) • [配置与字体](#配置与字体) • [自行构建](#自行构建) • [文档与许可](#文档与许可)
