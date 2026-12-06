@@ -547,7 +547,7 @@ impl Page<Kindlia> for LockPage {
 fn store_pin(cx: &mut Cx<Kindlia>, pin: String) -> bool {
     let old = std::mem::replace(&mut cx.app.config.lock_pin, pin);
     if let Err(e) = cx.app.save_config() {
-        eprintln!("[lock] {e}");
+        log::warn!("[lock] {e}");
         cx.app.config.lock_pin = old;
         return false;
     }

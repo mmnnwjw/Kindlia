@@ -138,7 +138,7 @@ impl NetStream {
             match connected {
                 Ok(stream) => return Ok(stream),
                 Err(error) => {
-                    eprintln!("[net] {host} ({candidate}) TCP/TLS: {error}");
+                    log::warn!("[net] {host} ({candidate}) TCP/TLS: {error}");
                     crate::dns::failed(host, candidate.ip());
                     last_err = error;
                 }

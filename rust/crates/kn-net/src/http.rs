@@ -372,7 +372,7 @@ pub fn download_resumable_headers_with_progress(
         if complete && expected_total.is_none_or(|n| bytes.len() == n) {
             return Ok(bytes);
         }
-        eprintln!(
+        log::warn!(
             "[download] interrupted attempt={} received={} total={:?}",
             attempt + 1,
             bytes.len(),

@@ -33,11 +33,11 @@ fn save(root: &Path, frame: &Bitmap) -> io::Result<PathBuf> {
 pub fn capture(root: &Path, frame: &Bitmap) -> Option<String> {
     Some(match save(root, frame) {
         Ok(path) => {
-            eprintln!("[screenshot] {}", path.display());
+            log::info!("[screenshot] {}", path.display());
             "截图已保存到 screenshots/".to_string()
         }
         Err(e) => {
-            eprintln!("[screenshot] 保存失败: {e}");
+            log::warn!("[screenshot] 保存失败: {e}");
             format!("截图保存失败: {e}")
         }
     })

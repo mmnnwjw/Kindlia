@@ -1839,3 +1839,210 @@ fn reader_image_page_flash_defaults_off_and_respects_config() {
     drop(ui);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+#[cfg(windows)]
+fn chapter_start_flash_defaults_on_and_controls_first_page_flash() {
+    assert!(store::Config::default().chapter_start_flash);
+    let (root, mut ui) = modal_test_ui();
+    let store = ui.app().repo.store.clone();
+
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let mut ch_html = String::from("<html><body>");
+    for n in 0..40 {
+        ch_html.push_str(&format!("<p>第 {n} 段用于分页验证章首全刷开关的行为。</p>"));
+    }
+    ch_html.push_str("</body></html>");
+    for (name, bytes) in [
+        (
+            "META-INF/container.xml",
+            br#"<container><rootfiles><rootfile full-path="OEBPS/book.opf"/></rootfiles></container>"#.as_slice(),
+        ),
+        (
+            "OEBPS/book.opf",
+            "<package><metadata><title>章首全刷测试</title></metadata><manifest><item id=\"c0\" href=\"text/c0.xhtml\"/></manifest><spine><itemref idref=\"c0\"/></spine></package>".as_bytes(),
+        ),
+        ("OEBPS/text/c0.xhtml", ch_html.as_bytes()),
+    ] {
+        zip.start_file(name, zip::write::FileOptions::default())
+            .unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    let key = epub::import(&store, &"chapter-flash", &zip.finish().unwrap().into_inner(), "cf.epub").unwrap();
+
+    // 默认开启 chapter_start_flash: 从第 1 页翻回第 0 页应请求 Flash。
+    ui.push(Box::new(pages::reader::ReaderPage::new(key.clone(), "0".into())));
+    ui.settle(std::time::Duration::from_millis(500));
+    let _ = ui.frame();
+    tap_ui(&mut ui, 1100, 824);
+    ui.settle(std::time::Duration::from_millis(200));
+    let _ = ui.frame();
+    tap_ui(&mut ui, 100, 824);
+    ui.settle(std::time::Duration::from_millis(200));
+    let (_, back_to_first_on) = ui.frame();
+    assert_eq!(back_to_first_on, Some(kn_ui::RefreshHint::Flash));
+
+    // 关闭 chapter_start_flash: 翻回第 0 页不再强制 Flash。
+    ui.app().config.chapter_start_flash = false;
+    tap_ui(&mut ui, 1100, 824);
+    ui.settle(std::time::Duration::from_millis(200));
+    let _ = ui.frame();
+    tap_ui(&mut ui, 100, 824);
+    ui.settle(std::time::Duration::from_millis(200));
+    let (_, back_to_first_off) = ui.frame();
+    assert_ne!(back_to_first_off, Some(kn_ui::RefreshHint::Flash));
+
+    drop(ui);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[cfg(windows)]
+fn settings_refresh_interval_supports_zero_to_thirty_and_sleep_cover_style() {
+    let (root, mut ui) = modal_test_ui();
+    let app = ui.app();
+    assert_eq!(app.config.full_refresh_every, 6);
+    assert_eq!(app.config.sleep_cover_style, "classic");
+
+    let settings = pages::settings::SettingsPage::new(app);
+    ui.push(Box::new(settings));
+    let _ = ui.frame();
+
+    // 切到「显示」分组
+    let disp = ui.hits().rect_of(kn_ui::HitId(11)).unwrap();
+    tap_ui(&mut ui, disp.x + disp.w as i32 / 2, disp.y + disp.h as i32 / 2);
+    let _ = ui.frame();
+
+    // Index 4 in 显示 group is Refresh -> base HitId = 100 + 4*4 = 116 (0=minus, 1=plus)
+    let minus = ui.hits().rect_of(kn_ui::HitId(116)).unwrap();
+    for _ in 0..6 {
+        tap_ui(&mut ui, minus.x + minus.w as i32 / 2, minus.y + minus.h as i32 / 2);
+        let _ = ui.frame();
+    }
+    assert_eq!(ui.app().config.full_refresh_every, 0);
+    assert_eq!(store::Config::load(&root).unwrap().full_refresh_every, 0);
+
+    // Next page (if paginated) holds ChapterStartFlash (10), ImageFlash (11), SleepCoverStyle (12 -> HitId 150)
+    if let Some(next) = ui.hits().rect_of(kn_ui::HitId(3)) {
+        tap_ui(&mut ui, next.x + next.w as i32 / 2, next.y + next.h as i32 / 2);
+        let _ = ui.frame();
+    }
+    let style_row = ui.hits().rect_of(kn_ui::HitId(150)).expect("SleepCoverStyle row missing");
+    tap_ui(&mut ui, style_row.x + style_row.w as i32 / 2, style_row.y + style_row.h as i32 / 2);
+    let _ = ui.frame();
+    let opt1 = ui.hits().rect_of(kn_ui::HitId(710_001)).expect("choice option 1 missing");
+    tap_ui(&mut ui, opt1.x + opt1.w as i32 / 2, opt1.y + opt1.h as i32 / 2);
+    let _ = ui.frame();
+    assert_eq!(ui.app().config.sleep_cover_style, "image");
+    assert_eq!(store::Config::load(&root).unwrap().sleep_cover_style, "image");
+
+    drop(ui);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[cfg(windows)]
+fn sleep_page_renders_classic_and_image_only_styles() {
+    let (root, mut ui) = modal_test_ui();
+    let key = model::NovelKey {
+        provider_id: "wenku".into(),
+        novel_id: "s1".into(),
+    };
+    ui.app()
+        .repo
+        .store
+        .update_entry(&key, "测试轻小说书名", |e| {
+            e.progress = Some(store::Progress {
+                chapter_id: "ch1".into(),
+                path: "/p".into(),
+                offset: 0,
+                updated_at: 100,
+                chapter_title: "第一章 启程".into(),
+                page: 3,
+                pages: 10,
+            });
+        })
+        .unwrap();
+
+    for style in ["classic", "image"] {
+        ui.app().config.sleep_cover_style = style.into();
+        let mut page = crate::sleep::SleepPage(None);
+        let mut fonts = kn_render::FontStore::new();
+        let font = fonts
+            .load_file(std::path::Path::new("C:/Windows/Fonts/arial.ttf"))
+            .unwrap();
+        let mut glyphs = kn_render::GlyphCache::new(512 * 1024);
+        let mut hits = kn_ui::Hits::default();
+        let mut frame = kn_render::Bitmap::new(1236, 1648, 255);
+        let mut app = Kindlia::new(
+            root.clone(),
+            store::Config {
+                sleep_cover_style: style.into(),
+                ..ui.app().config.clone()
+            },
+            vec![font],
+            1236,
+            1648,
+            300,
+            kn_platform::Frontlight::detect(None),
+        )
+        .unwrap();
+        kn_ui::render_once(&mut app, &mut fonts, &mut glyphs, &mut hits, &mut page, &mut frame);
+        assert!(frame.data().iter().any(|&p| p != 255), "{style} fallback rendered blank");
+
+        let cover = kn_render::Bitmap::new(400, 600, 120);
+        let mut page_with_cover = crate::sleep::SleepPage(Some(cover));
+        let mut frame2 = kn_render::Bitmap::new(1236, 1648, 255);
+        kn_ui::render_once(&mut app, &mut fonts, &mut glyphs, &mut hits, &mut page_with_cover, &mut frame2);
+        assert!(frame2.data().iter().any(|&p| p != 255 && p != 0), "{style} with cover rendered empty");
+    }
+
+    drop(ui);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[cfg(windows)]
+fn shortcuts_tip_does_not_clobber_open_shelf_tip() {
+    let root = temporary();
+    let mut fonts = kn_render::FontStore::new();
+    let font = fonts
+        .load_file(std::path::Path::new("C:/Windows/Fonts/arial.ttf"))
+        .unwrap();
+    let config = store::Config {
+        api_base_url: "https://example.com".into(),
+        offline: true,
+        operation_tips: true,
+        welcome_skipped: true,
+        ..Default::default()
+    };
+    let app = Kindlia::new(
+        root.clone(),
+        config,
+        vec![font],
+        1236,
+        1648,
+        300,
+        kn_platform::Frontlight::detect(None),
+    )
+    .unwrap();
+    let mut ui = kn_ui::Headless::new(app, fonts, 1236, 1648).unwrap();
+    ui.push(Box::new(pages::library::LibraryPage::shelf()));
+    ui.settle(std::time::Duration::from_millis(200));
+    let _ = ui.frame();
+    assert_eq!(ui.app().tip_open, Some("shelf"));
+
+    let ok = ui.hits().rect_of(kn_ui::HitId(u32::MAX - 1)).unwrap();
+    tap_ui(&mut ui, ok.x + ok.w as i32 / 2, ok.y + ok.h as i32 / 2);
+    let _ = ui.frame();
+    assert_eq!(ui.app().tip_open, Some("shortcuts"));
+
+    let ok2 = ui.hits().rect_of(kn_ui::HitId(u32::MAX - 1)).unwrap();
+    tap_ui(&mut ui, ok2.x + ok2.w as i32 / 2, ok2.y + ok2.h as i32 / 2);
+    let _ = ui.frame();
+    assert_eq!(ui.app().tip_open, None);
+    assert!(ui.app().config.tips_seen.iter().any(|k| k == "shortcuts"));
+
+    drop(ui);
+    std::fs::remove_dir_all(root).unwrap();
+}

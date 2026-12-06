@@ -392,7 +392,7 @@ impl Page<Kindlia> for LoginPage {
             self.logging_in = false;
             match done.0 {
                 Ok(()) => {
-                    eprintln!("[account] 已登录");
+                    log::info!("[account] 已登录");
                     cx.app.config.welcome_skipped = true;
                     if let Err(e) = cx.app.save_config() {
                         self.message = Some(e);

@@ -116,10 +116,14 @@ pub struct Config {
     pub original_gray: u8,
     pub ui_refresh_mode: String,
     pub page_flash: bool,
+    #[serde(default = "default_true")]
+    pub chapter_start_flash: bool,
     #[serde(default)]
     pub image_page_flash: bool,
     pub landscape_side: String,
     pub sleep_cover: bool,
+    #[serde(default = "default_sleep_cover_style")]
+    pub sleep_cover_style: String,
     pub operation_tips: bool,
     #[serde(default, deserialize_with = "deserialize_tips_seen")]
     pub tips_seen: Vec<String>,
@@ -165,9 +169,11 @@ impl Default for Config {
             original_gray: 80,
             ui_refresh_mode: "smooth".into(),
             page_flash: false,
+            chapter_start_flash: true,
             image_page_flash: false,
             landscape_side: "left".into(),
             sleep_cover: false,
+            sleep_cover_style: "classic".into(),
             operation_tips: true,
             tips_seen: vec![],
             ignore_japanese: false,
@@ -208,6 +214,7 @@ impl Config {
         config.line_spacing = config.line_spacing.clamp(1.0, 2.0);
         config.paragraph_spacing = config.paragraph_spacing.clamp(0.0, 2.0);
         config.margin = config.margin.clamp(8, 120);
+        config.full_refresh_every = config.full_refresh_every.min(30);
         Ok(config)
     }
     pub fn save(&self, root: &Path) -> Result<(), String> {
@@ -220,6 +227,14 @@ impl Config {
         )
         .map_err(|e| e.to_string())
     }
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_sleep_cover_style() -> String {
+    "classic".into()
 }
 
 fn deserialize_tips_seen<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>

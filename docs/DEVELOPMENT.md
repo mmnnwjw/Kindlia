@@ -6,7 +6,7 @@ Kindlia 是独立的 AutoNovel Kindle 客户端，复用 KinNovel 的平台、�
 
 ## KinNovel 参考基线
 
-当前基线为 [KinNovel v1.7.0 / 85d048e004c9ca268a3269c9bc19d164250d1209](https://github.com/mmnnwjw/KinNovel/commit/85d048e004c9ca268a3269c9bc19d164250d1209)，上一基线为 v1.6.10 / b3c03e5ee1aa578ede58c6857a6e79cb45f0491a。仅使用已提交源码；开发者工作目录中的未提交修改不属于基线。
+当前基线为 [KinNovel v1.7.3 / 0bac13e1de27e0434250949deb8b3a55e0c52483](https://github.com/mmnnwjw/KinNovel/commit/0bac13e1de27e0434250949deb8b3a55e0c52483)，上一基线为 v1.7.0 / 85d048e004c9ca268a3269c9bc19d164250d1209。仅使用已提交源码；开发者工作目录中的未提交修改不属于基线。
 
 已移植 v1.6.8 至 v1.7.0 之间适用的平台、渲染与排版更新：旧版固件睡眠封面期间通过 `kn-platform::titlebar` 停用并恢复原生 X11 标题栏、全局角落手势快捷键（左上角长按保存 PNG 截图至 `screenshots/`、右下角长按全屏闪刷）及 `--preview` 的 `.png` 输出、字形合成微调 `font_weight`（`-4..=4` 设置与即时阅读应用）、`kn-text` 跨缓冲刷新注释链路与外链图片注释行内图标修复，以及 `v1.7.0` 低残影墨水屏UI与按压反馈体系（`kn-platform` 支持 `KN_REAGL_FULL=1`、`kn-app` 支持 `KN_UI_WFM` 并为黑白 REAGL 屏幕默认选用平滑 UI 波形、`kn-ui` 邻居 REAGL 刷新区域合并、平滑列表行左侧竖条与外框细线按压反馈、`Primary` 浅灰底加粗描边按钮、顶部指示条标签栏、白底黑边通知条与两列换行弹窗、小触控区与跳转区去反转，以及详情页作者/标签命中区收敛与设置页横滑翻页/切组）。同时保持与 KinNovel 运行目录、启动锁与更新通道的完全隔离。
 

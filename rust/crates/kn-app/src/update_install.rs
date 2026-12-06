@@ -270,7 +270,7 @@ fn replace_files(files: &[(String, Vec<u8>)], dir: &Path, fault: Fault) -> Resul
     match result {
         Err(e) if matches!(fault, Fault::CrashAt(_)) => Err(e),
         Err(e) => {
-            eprintln!("[update] 安装失败, 恢复旧版本: {e}");
+            log::error!("[update] 安装失败, 恢复旧版本: {e}");
             recover_install(dir);
             Err(e)
         }
@@ -290,7 +290,7 @@ pub fn recover_install(dir: &Path) {
         return;
     };
     if phase != Phase::Done {
-        eprintln!("[update] 上次安装没有完成 ({}), 恢复旧版本", phase.name());
+        log::warn!("[update] 上次安装没有完成 ({}), 恢复旧版本", phase.name());
     }
     // 有文件改不回去时留着它的备份和安装记录, 下次启动再试
     let mut stuck = false;
@@ -306,7 +306,7 @@ pub fn recover_install(dir: &Path) {
             if *existed {
                 if old.exists() {
                     if let Err(e) = std::fs::rename(&old, &target) {
-                        eprintln!("[update] 无法恢复 {}: {e}", target.display());
+                        log::error!("[update] 无法恢复 {}: {e}", target.display());
                         stuck = true;
                         continue;
                     }

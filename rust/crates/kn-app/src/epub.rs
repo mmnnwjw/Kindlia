@@ -747,7 +747,7 @@ fn document_from(
         if let Some(first) = doc.blocks.first_mut() {
             first.path = format!("/epub-anchor/{}", target.as_ref().unwrap());
         }
-        eprintln!("[epub] missing TOC anchor; using document start: {id}");
+        log::warn!("[epub] missing TOC anchor; using document start: {id}");
     }
     Ok(doc)
 }

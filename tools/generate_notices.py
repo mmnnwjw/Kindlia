@@ -7,7 +7,7 @@ metadata = json.loads((root / 'build/metadata.json').read_text(encoding='utf-8-s
 header = '''# Third-party notices
 
 Kindlia is derived from [KinNovel](https://github.com/mmnnwjw/KinNovel) at
-`85d048e004c9ca268a3269c9bc19d164250d1209`. Original code attribution and license
+`0bac13e1de27e0434250949deb8b3a55e0c52483`. Original code attribution and license
 notices are retained. Kindlia is distributed under GPL-3.0-or-later; see LICENSE.
 The original upstream notice is preserved in
 [docs/UPSTREAM-THIRD-PARTY-NOTICES.md](docs/UPSTREAM-THIRD-PARTY-NOTICES.md).

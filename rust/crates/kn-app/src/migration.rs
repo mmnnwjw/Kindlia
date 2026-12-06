@@ -71,7 +71,7 @@ impl Transaction {
                     let _ = fs::create_dir_all(parent);
                 }
                 if let Err(e) = fs::rename(&item.to, &item.from) {
-                    eprintln!("[migration] rollback {}: {e}", item.from.display());
+                    log::warn!("[migration] rollback {}: {e}", item.from.display());
                 }
             }
         }
@@ -130,7 +130,7 @@ pub fn device(root: &Path) -> Result<(), String> {
     if root == Path::new("/mnt/us/extensions/kindlia") {
         let moved = migrate(Path::new("/mnt/us/kindlia"), root)?;
         if moved > 0 {
-            eprintln!("[migration] relocated {moved} entries into application directory");
+            log::info!("[migration] relocated {moved} entries into application directory");
         }
         let old = Path::new("/mnt/us/kindlia-backups");
         if old.exists() {

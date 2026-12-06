@@ -224,7 +224,7 @@ mod linux_impl {
             ),
         )?;
         x.resize_and_wait(window, [original[0], original[1], original[2], 1])?;
-        eprintln!("[titlebar] hidden window={window:#x} original={original:?}");
+        log::debug!("[titlebar] hidden window={window:#x} original={original:?}");
         Ok(())
     }
 
@@ -240,7 +240,7 @@ mod linux_impl {
             match restore_once(original) {
                 Ok(window) => {
                     std::fs::remove_file(state)?;
-                    eprintln!("[titlebar] restored window={window:#x} geometry={original:?}");
+                    log::debug!("[titlebar] restored window={window:#x} geometry={original:?}");
                     return Ok(());
                 }
                 Err(e) if Instant::now() >= until => return Err(e),

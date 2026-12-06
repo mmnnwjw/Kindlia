@@ -125,7 +125,7 @@ impl Repository {
                 Ok(Loaded { value, notice })
             }
             Err(error) => {
-                eprintln!("[repository:{kind}] {error}");
+                log::warn!("[repository:{kind}] {error}");
                 match self.store.read_cache(kind, key) {
                     Some(value) => Ok(Loaded {
                         value,
@@ -200,7 +200,7 @@ impl Repository {
         let bitmap =
             kn_render::image::decode_gray(&bytes, Some(size)).map_err(|e| e.to_string())?;
         if let Err(e) = crate::store::atomic_write(&path, &bytes, false) {
-            eprintln!("[cache] {e}");
+            log::warn!("[cache] {e}");
         }
         Ok(bitmap.fit_within(size.0, size.1))
     }

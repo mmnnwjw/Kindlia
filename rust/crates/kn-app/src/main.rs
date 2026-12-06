@@ -48,7 +48,7 @@ fn load_fonts(fonts: &mut FontStore, config: &Config, root: &Path) -> Result<Vec
         }
         match fonts.load_file(&path) {
             Ok(font) => chain.push(font),
-            Err(e) => eprintln!("[font] {}: {e}", path.display()),
+            Err(e) => log::warn!("[font] {}: {e}", path.display()),
         }
     }
     let primary_available = !chain.is_empty();
@@ -70,13 +70,13 @@ fn load_fonts(fonts: &mut FontStore, config: &Config, root: &Path) -> Result<Vec
     for ch in ['あ', 'ア', '漢'] {
         let supported = chain.iter().any(|font| fonts.has_char(*font, ch));
         if !supported {
-            eprintln!("[font] 缺少基础字形: {ch}");
-        } else if std::env::var_os("KN_DEBUG").is_some() {
-            eprintln!("[font] {ch}: supported=true");
+            log::warn!("[font] 缺少基础字形: {ch}");
+        } else {
+            log::debug!("[font] {ch}: supported=true");
         }
     }
     let (heap, backed) = fonts.backing_bytes();
-    eprintln!(
+    log::info!(
         "[font] loaded={} heap_bytes={heap} file_or_static_bytes={backed} elapsed_ms={:.1}",
         chain.len(),
         started.elapsed().as_secs_f64() * 1000.
@@ -240,6 +240,7 @@ fn ui_waveform_for(info: &kn_platform::DeviceInfo) -> kn_platform::Waveform {
 #[cfg(target_os = "linux")]
 fn device(root: std::path::PathBuf, config: Config) -> Result<(), String> {
     use kn_platform::{Display, FbinkDisplay, GestureConfig, InputReader, PowerMonitor};
+    log::info!("kindlia {}", env!("CARGO_PKG_VERSION"));
     let mut display = FbinkDisplay::open().map_err(|e| e.to_string())?;
     let info = display.info().clone();
     let orientation = std::env::var("KN_ORIENTATION").unwrap_or_default();
@@ -270,7 +271,7 @@ fn device(root: std::path::PathBuf, config: Config) -> Result<(), String> {
     }
     kn_platform::display::set_swipe_steps(app.config.swipe_steps.clamp(6, 60));
     let policy = kn_ui::RefreshPolicy {
-        full_refresh_every: app.config.full_refresh_every.clamp(2, 12) as f32,
+        full_refresh_every: app.config.full_refresh_every.min(30) as f32,
         supports_reagl: info.supports_reagl,
         flash_every_turn: app.config.page_flash,
         ui_mode: if app.config.ui_refresh_mode == "classic" {
@@ -307,13 +308,14 @@ fn run() -> Result<(), String> {
             kn_platform::titlebar::restore(path)
         };
         if let Err(e) = result {
-            eprintln!("[titlebar] {} failed: {e}", args[1]);
+            log::error!("[titlebar] {} failed: {e}", args[1]);
             std::process::exit(1);
         }
         return Ok(());
     }
     if args.iter().any(|s| s == "--refresh-display") {
         kn_platform::display::refresh_system_screen().map_err(|e| e.to_string())?;
+        log::info!("[display] 已刷新原生画面");
         return Ok(());
     }
     if args.iter().any(|s| s == "--restore-display") {
@@ -390,8 +392,9 @@ fn run() -> Result<(), String> {
     }
 }
 fn main() {
+    kindlia_app::logging::init();
     if let Err(e) = run() {
-        eprintln!("[kindlia] {e}");
+        log::error!("[kindlia] {e}");
         std::process::exit(1);
     }
 }

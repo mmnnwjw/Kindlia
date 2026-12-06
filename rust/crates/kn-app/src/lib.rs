@@ -11,6 +11,7 @@ pub mod formatting;
 pub mod gateway;
 pub mod history;
 pub mod images;
+pub mod logging;
 pub mod migration;
 pub mod model;
 mod net_cache;
@@ -183,6 +184,12 @@ impl App for Kindlia {
             kn_ui::UiRefreshMode::Smooth
         }
     }
+    fn full_refresh_every(&self) -> f32 {
+        self.config.full_refresh_every.min(30) as f32
+    }
+    fn flash_every_turn(&self) -> bool {
+        self.config.page_flash
+    }
     fn shortcuts_enabled(&self) -> bool {
         !((pages::lock::pin_set(&self.config) && !self.unlocked)
             || self.lock_showing
@@ -202,7 +209,7 @@ impl App for Kindlia {
             .name("cache-prune".into())
             .spawn(move || sleep::prune(&root, limit))
         {
-            eprintln!("[cache-prune] {error}");
+            log::warn!("[cache-prune] {error}");
         }
     }
     fn sleep_screen(&mut self) -> Option<Box<dyn Page<Self>>> {

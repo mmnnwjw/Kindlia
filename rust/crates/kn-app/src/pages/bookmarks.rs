@@ -185,7 +185,7 @@ impl Page<Kindlia> for BookmarksPage {
                         self.labels.remove(i);
                     }
                     if let Err(error) = cx.app.repo.store.save_bookmarks(&self.key, &self.items) {
-                        eprintln!("[bookmark] {error}");
+                        log::warn!("[bookmark] {error}");
                         self.items = cx.app.repo.store.bookmarks(&self.key);
                         self.labels.clear();
                     }

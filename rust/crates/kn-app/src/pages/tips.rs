@@ -93,6 +93,16 @@ pub const COMMENTS: Tip = Tip {
     ],
 };
 
+pub const SHORTCUTS: Tip = Tip {
+    key: "shortcuts",
+    title: "快捷操作",
+    lines: &[
+        "长按屏幕左上角：截取当前画面，保存到应用目录 screenshots/。",
+        "长按屏幕右下角：立即全屏刷新一次，手动清理残影。",
+        "这两个角落手势在任意页面都可用，横屏或倒拿时会自动对应当前画面方向。",
+    ],
+};
+
 /// 这个提示现在该不该弹: 设置里开着、没点过「我知道了」、这次运行也没点过「感觉会忘记」。
 fn pending(app: &Kindlia, key: &str) -> bool {
     app.config.operation_tips
@@ -102,7 +112,7 @@ fn pending(app: &Kindlia, key: &str) -> bool {
 
 /// 在 `render` 最后调用: `when` 为真且该弹时弹出, 弹出中的这个提示画在最上层。
 pub fn show(cx: &mut Cx<Kindlia>, frame: &mut Bitmap, tip: &'static Tip, when: bool) {
-    if when && cx.app.tip_open != Some(tip.key) && pending(cx.app, tip.key) {
+    if when && cx.app.tip_open.is_none() && pending(cx.app, tip.key) {
         cx.app.tip_open = Some(tip.key);
     }
     if cx.app.tip_open == Some(tip.key) {

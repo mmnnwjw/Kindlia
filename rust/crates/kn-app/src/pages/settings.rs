@@ -40,9 +40,11 @@ enum Field {
     OriginalGray,
     UiRefresh,
     Flash,
+    ChapterStartFlash,
     ImageFlash,
     Side,
     SleepCover,
+    SleepCoverStyle,
     Tips,
     IgnoreJapanese,
     IgnoreAi,
@@ -76,7 +78,9 @@ fn fields(group: usize) -> &'static [(Field, &'static str)] {
             (Side, "横屏握持"),
             (SleepCover, "休眠显示封面"),
             (Tips, "操作提示"),
-            (ImageFlash, "载入含插图页时全刷"),
+            (ChapterStartFlash, "章首时全刷"),
+            (ImageFlash, "插图页自动全刷"),
+            (SleepCoverStyle, "休眠封面风格"),
         ],
         2 => &[
             (Translation, "翻译偏好"),
@@ -166,7 +170,11 @@ impl SettingsPage {
             Animation => on(self.draft.page_turn_animation),
             Prefetch => on(self.draft.prefetch_chapters),
             Steps => self.draft.swipe_steps.to_string(),
-            Refresh => self.draft.full_refresh_every.to_string(),
+            Refresh => if self.draft.full_refresh_every == 0 {
+                "关".into()
+            } else {
+                self.draft.full_refresh_every.to_string()
+            },
             OriginalSize => self.draft.original_size.to_string(),
             OriginalGray => self.draft.original_gray.to_string(),
             Landscape => if self.draft.landscape {
@@ -198,8 +206,15 @@ impl SettingsPage {
             }
             .into(),
             Flash => on(self.draft.page_flash),
+            ChapterStartFlash => on(self.draft.chapter_start_flash),
             ImageFlash => on(self.draft.image_page_flash),
             SleepCover => on(self.draft.sleep_cover),
+            SleepCoverStyle => if self.draft.sleep_cover_style == "image" {
+                "仅封面图片"
+            } else {
+                "经典"
+            }
+            .into(),
             Tips => on(self.draft.operation_tips),
             IgnoreJapanese => on(self.draft.ignore_japanese),
             IgnoreAi => on(self.draft.ignore_ai),
@@ -225,7 +240,7 @@ impl SettingsPage {
             Paragraph => (self.draft.paragraph_spacing, 0., 2.0, 0.05),
             Margin => (self.draft.margin as f64, 16., 96., 8.),
             Steps => (self.draft.swipe_steps as f64, 6., 60., 6.),
-            Refresh => (self.draft.full_refresh_every as f64, 2., 12., 1.),
+            Refresh => (self.draft.full_refresh_every as f64, 0., 30., 1.),
             OriginalSize => (self.draft.original_size as f64, 60., 120., 5.),
             OriginalGray => (self.draft.original_gray as f64, 0., 200., 10.),
             _ => return None,
@@ -349,21 +364,40 @@ impl Page<Kindlia> for SettingsPage {
             );
             let id = |k| HitId(100 + i as u32 * 4 + k);
             if let Some((v, min, max, _)) = self.step(*field) {
+                let step_w = (btn * 3 / 4).max((m.small * 2.0) as i32);
+                let step_h = (btn * 2 / 3).max((m.small * 1.75) as i32);
+                let btn_y = y + (row_h - step_h) / 2;
                 let plus = Rect::new(
-                    cx.width as i32 - side - btn,
-                    y + (row_h - btn) / 2,
-                    btn as u32,
-                    btn as u32,
+                    cx.width as i32 - side - step_w,
+                    btn_y,
+                    step_w as u32,
+                    step_h as u32,
                 );
-                let value_w = (m.body * 4.5).round() as i32;
+                let value_w = (m.body * 4.2).round() as i32;
                 let value_r = Rect::new(plus.x - value_w, y, value_w as u32, row_h as u32);
-                let minus = Rect::new(value_r.x - btn, plus.y, btn as u32, btn as u32);
-                for (rect, is_plus, enabled, k) in [
-                    (minus, false, v > min + 0.0001, 0),
-                    (plus, true, v < max - 0.0001, 1),
+                let minus = Rect::new(value_r.x - step_w, btn_y, step_w as u32, step_h as u32);
+                let pad_x = (btn - step_w).max(0) / 2;
+                for (rect, hit_rect, is_plus, enabled, k) in [
+                    (
+                        minus,
+                        Rect::new(minus.x - pad_x, y, btn as u32, row_h as u32),
+                        false,
+                        v > min + 0.0001,
+                        0,
+                    ),
+                    (
+                        plus,
+                        Rect::new(plus.x - pad_x, y, (btn + side / 2) as u32, row_h as u32),
+                        true,
+                        v < max - 0.0001,
+                        1,
+                    ),
                 ] {
                     widgets::sign_button(frame, &theme, &m, rect, is_plus, enabled);
-                    cx.hits.add(id(k), rect).rounded(m.radius).enabled(enabled);
+                    cx.hits
+                        .add(id(k), hit_rect)
+                        .feedback_shape(rect, m.radius)
+                        .enabled(enabled);
                 }
                 let val_txt = self.value(*field);
                 let fitted_val = ink.fit(
@@ -383,6 +417,7 @@ impl Page<Kindlia> for SettingsPage {
                         | Animation
                         | Night
                         | Flash
+                        | ChapterStartFlash
                         | ImageFlash
                         | SleepCover
                         | Tips
@@ -395,7 +430,7 @@ impl Page<Kindlia> for SettingsPage {
                 );
                 let is_picker = matches!(
                     field,
-                    Font | Landscape | UiRefresh | Side | Translation | History
+                    Font | Landscape | UiRefresh | Side | SleepCoverStyle | Translation | History
                 );
                 if is_toggle {
                     let pill_h = (btn * 3 / 5).max((m.small * 1.5) as i32);
@@ -480,7 +515,7 @@ impl Page<Kindlia> for SettingsPage {
                     self.value(Field::Font),
                     cx.app.repo.store.root.join("fonts").display()
                 ),
-                1 => "UI 模式即时生效；全屏翻页/清理间隔/休眠封面重启生效".into(),
+                1 => "翻页全刷与清理间隔即时生效（0 为关闭）；休眠封面重启生效".into(),
                 2 => "日语字号相对正文字号；灰度 0 最深\n参考原文独立设置，不影响译文".into(),
                 4 => "六位数字密码；恢复应用时重新验证".into(),
                 _ => format!(
@@ -544,6 +579,9 @@ impl Page<Kindlia> for SettingsPage {
                             self.draft.ui_refresh_mode = ["smooth", "classic"][n].into()
                         }
                         Field::Side => self.draft.landscape_side = ["left", "right"][n].into(),
+                        Field::SleepCoverStyle => {
+                            self.draft.sleep_cover_style = ["classic", "image"][n].into()
+                        }
                         Field::History => {
                             self.picker = None;
                             crate::history::manage(cx, n);
@@ -758,10 +796,23 @@ impl Page<Kindlia> for SettingsPage {
                                 ))
                             }
                             Flash => self.draft.page_flash = !self.draft.page_flash,
+                            ChapterStartFlash => {
+                                self.draft.chapter_start_flash = !self.draft.chapter_start_flash
+                            }
                             ImageFlash => {
                                 self.draft.image_page_flash = !self.draft.image_page_flash
                             }
                             SleepCover => self.draft.sleep_cover = !self.draft.sleep_cover,
+                            SleepCoverStyle => {
+                                self.picker = Some((
+                                    field,
+                                    choice::Choice::new(
+                                        "休眠封面风格",
+                                        ["经典", "仅封面图片"],
+                                        Some((self.draft.sleep_cover_style == "image") as usize),
+                                    ),
+                                ))
+                            }
                             Tips => {
                                 self.draft.operation_tips = !self.draft.operation_tips;
                                 if self.draft.operation_tips {

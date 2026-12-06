@@ -85,7 +85,7 @@ pub fn spawn_on<
                 let result = repo.api.image(&url).map(|bytes| {
                     let file = repo.store.cache_path("images", &url).with_extension("img");
                     if let Err(e) = crate::store::atomic_write(&file, &bytes, false) {
-                        eprintln!("[image-cache] {e}");
+                        log::warn!("[image-cache] {e}");
                     }
                     CachedImage {
                         bytes,

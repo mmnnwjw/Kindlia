@@ -21,9 +21,9 @@ DISPLAY_TAKEN=0
 CLEANED=0
 mkdir -p "$LOG_DIR" || exit 1
 LOG_FILE="$LOG_DIR/kindlia.log"
-log() { echo "[launcher] $*" >> "$LOG_FILE"; }
-if [ -f "$LOG_FILE" ] && [ "$(wc -c < "$LOG_FILE")" -gt 1048576 ]; then
-    tail -c 524288 "$LOG_FILE" > "$LOG_FILE.tmp" && mv "$LOG_FILE.tmp" "$LOG_FILE"
+log() { printf '%s [I] [launcher] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$LOG_FILE"; }
+if [ -f "$LOG_FILE" ] && [ "$(wc -c < "$LOG_FILE")" -gt 524288 ]; then
+    mv -f "$LOG_FILE" "$LOG_FILE.1" 2>/dev/null || : > "$LOG_FILE"
 fi
 # 不暂停正在运行的另一阅读器；请先正常退出它，避免互相接管系统进程。
 if [ -f /tmp/kinnovel.lock/pid ]; then
@@ -53,7 +53,8 @@ resume_fb_users() {
 }
 restore_screensaver() {
     [ -n "$SCREENSAVER_MODULE" ] || return 0
-    if lipc-set-prop com.lab126.blanket load "$SCREENSAVER_MODULE" >> "$LOG_FILE" 2>&1; then
+    if lipc-set-prop com.lab126.blanket load "$SCREENSAVER_MODULE" >/dev/null 2>&1; then
+        log "restored $SCREENSAVER_MODULE"
         SCREENSAVER_MODULE=
     else
         log "cannot restore $SCREENSAVER_MODULE"
@@ -69,15 +70,15 @@ cleanup() {
     fi
     resume_fb_users
     if [ "$PILLOW_DISABLED" = 1 ]; then
-        lipc-set-prop com.lab126.pillow disableEnablePillow enable >> "$LOG_FILE" 2>&1 || log "cannot enable pillow"
+        lipc-set-prop com.lab126.pillow disableEnablePillow enable >/dev/null 2>&1 || log "cannot enable pillow"
     elif [ "$PILLOW_DISABLED" = 2 ]; then
-        lipc-set-prop com.lab126.pillow interrogatePillow '{"pillowId":"default_status_bar","function":"nativeBridge.showMe();"}' >> "$LOG_FILE" 2>&1 || log "cannot show status bar"
+        lipc-set-prop com.lab126.pillow interrogatePillow '{"pillowId":"default_status_bar","function":"nativeBridge.showMe();"}' >/dev/null 2>&1 || log "cannot show status bar"
     fi
     if [ "$STATUSBAR_STOPPED" = 1 ]; then
-        start statusbar >> "$LOG_FILE" 2>&1 || log "cannot start statusbar"
+        start statusbar >/dev/null 2>&1 || log "cannot start statusbar"
     fi
     restore_screensaver
-    lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home >> "$LOG_FILE" 2>&1 || log "cannot start home"
+    lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home >/dev/null 2>&1 || log "cannot start home"
     if [ -f "$TITLEBAR_STATE" ] && [ -f "$BIN_RUN" ]; then
         "$BIN_RUN" --restore-titlebar "$TITLEBAR_STATE" >> "$LOG_FILE" 2>&1 || log "cannot restore title bar"
     fi
@@ -104,8 +105,9 @@ if grep -q '^sleep_cover *= *true' "$KINDLIA_HOME/config.toml" 2>/dev/null; then
         *screensaver*) SCREENSAVER_MODULE=screensaver ;;
     esac
     if [ -n "$SCREENSAVER_MODULE" ]; then
-        if lipc-set-prop com.lab126.blanket unload "$SCREENSAVER_MODULE" >> "$LOG_FILE" 2>&1; then
+        if lipc-set-prop com.lab126.blanket unload "$SCREENSAVER_MODULE" >/dev/null 2>&1; then
             SLEEP_COVER=1
+            log "unloaded $SCREENSAVER_MODULE"
         else
             log "cannot unload $SCREENSAVER_MODULE"
             SCREENSAVER_MODULE=
@@ -115,14 +117,22 @@ fi
 if [ "$SLEEP_COVER" = 1 ]; then
     FW_VERSION=$(awk '/^Kindle 5[.]/ { split($2, v, "."); print v[1]*1000000+v[2]*1000+v[3]; exit }' /etc/prettyversion.txt 2>/dev/null)
     if [ -n "$FW_VERSION" ] && [ "$FW_VERSION" -lt 5006005 ]; then
-        if lipc-set-prop com.lab126.pillow interrogatePillow '{"pillowId":"default_status_bar","function":"nativeBridge.hideMe();"}' >> "$LOG_FILE" 2>&1; then
+        if lipc-set-prop com.lab126.pillow interrogatePillow '{"pillowId":"default_status_bar","function":"nativeBridge.hideMe();"}' >/dev/null 2>&1; then
             PILLOW_DISABLED=2
+        else
+            log "cannot hide status bar"
         fi
-    elif lipc-set-prop com.lab126.pillow disableEnablePillow disable >> "$LOG_FILE" 2>&1; then
+    elif lipc-set-prop com.lab126.pillow disableEnablePillow disable >/dev/null 2>&1; then
         PILLOW_DISABLED=1
+    else
+        log "cannot disable pillow"
     fi
     if [ -f /etc/upstart/statusbar.conf ] && initctl status statusbar 2>/dev/null | grep -q 'start/running'; then
-        if stop statusbar >> "$LOG_FILE" 2>&1; then STATUSBAR_STOPPED=1; fi
+        if stop statusbar >/dev/null 2>&1; then
+            STATUSBAR_STOPPED=1
+        else
+            log "cannot stop statusbar"
+        fi
     fi
 fi
 export KINDLIA_SLEEP_COVER=$SLEEP_COVER

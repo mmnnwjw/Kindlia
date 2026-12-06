@@ -31,7 +31,9 @@ impl LibraryPage {
         event: &InputEvent,
     ) -> Transition<Kindlia> {
         if let Some((tip, _)) = self.active_tip() {
-            if super::tips::input(cx, event, tip) {
+            if super::tips::input(cx, event, tip)
+                || (tip.key == "shelf" && super::tips::input(cx, event, &super::tips::SHORTCUTS))
+            {
                 return Transition::None;
             }
         }

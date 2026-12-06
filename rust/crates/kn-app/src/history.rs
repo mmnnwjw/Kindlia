@@ -130,7 +130,7 @@ pub fn start(cx: &mut kn_ui::Cx<Kindlia>) {
                 }
             }
             app.history_status = result.unwrap_or_else(|e| {
-                eprintln!("[history] {e}");
+                log::warn!("[history] {e}");
                 format!("同步待重试：{e}")
             });
         })

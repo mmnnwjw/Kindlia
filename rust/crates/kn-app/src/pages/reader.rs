@@ -147,6 +147,7 @@ pub struct ReaderPage {
     image_versions: HashMap<String, u64>,
     drawn_images: Option<ImageFrame>,
     shown_images: Option<ImageFrame>,
+    chapter_start_flash: bool,
     image_page_flash: bool,
     loading: bool,
     load_started: Option<std::time::Instant>,
@@ -906,6 +907,7 @@ impl ReaderPage {
             image_versions: HashMap::new(),
             drawn_images: None,
             shown_images: None,
+            chapter_start_flash: true,
             image_page_flash: false,
             loading: false,
             load_started: None,
@@ -1119,7 +1121,7 @@ impl ReaderPage {
             if let Some(spawner) = cx.spawner() {
                 spawner.spawn_on(kn_ui::Lane::Background, true, move || {
                     if let Err(e) = repo.chapter(&key, &id, false) {
-                        eprintln!("[prefetch] {e}");
+                        log::warn!("[prefetch] {e}");
                     }
                     Prefetched
                 });
@@ -1206,10 +1208,12 @@ impl ReaderPage {
         if self.target.is_none() {
             self.target = self.anchor();
         }
-        eprintln!(
-            "[reader] paginate chapter={} viewport={}x{}",
-            self.chapter_id, cx.width, cx.height
-        );
+        if std::env::var_os("KN_DEBUG").is_some() || log::log_enabled!(log::Level::Debug) {
+            log::debug!(
+                "[reader] paginate chapter={} viewport={}x{}",
+                self.chapter_id, cx.width, cx.height
+            );
+        }
         self.layout = Some(params.clone());
         self.target_seen = false;
         self.index = 0;
@@ -1325,12 +1329,10 @@ impl ReaderPage {
             } else {
                 self.saved_anchor = Some(anchor);
             }
-            if std::env::var_os("KN_DEBUG").is_some() {
-                eprintln!(
-                    "[reader-save] staged progress + history {:.1} ms",
-                    save_started.elapsed().as_secs_f64() * 1000.0
-                );
-            }
+            log::debug!(
+                "[reader-save] staged progress + history {:.1} ms",
+                save_started.elapsed().as_secs_f64() * 1000.0
+            );
         }
     }
     fn adjacent(&self, forward: bool) -> Option<String> {
@@ -1419,7 +1421,11 @@ impl ReaderPage {
             self.page_bitmaps.clear();
             self.notice.clear();
             self.prefetch(cx);
-            cx.request_turn(None);
+            if self.index == 0 && cx.app.config.chapter_start_flash {
+                cx.request_redraw(RefreshHint::Flash);
+            } else {
+                cx.request_turn(None);
+            }
         } else {
             self.load(cx, false);
         }
@@ -1448,6 +1454,11 @@ impl ReaderPage {
                         self.pages.len().saturating_sub(1)
                     };
                     self.enter_last = false;
+                    if self.index == 0 && cx.app.config.chapter_start_flash {
+                        cx.request_redraw(RefreshHint::Flash);
+                    } else {
+                        cx.request_turn(None);
+                    }
                 }
                 return;
             }
@@ -1480,11 +1491,16 @@ impl ReaderPage {
         let (id, title) = self.stats_book(cx);
         self.tracker.page(&cx.app.repo.store, &id, &title, false);
         kn_platform::display::set_swipe_steps(cx.app.config.swipe_steps.clamp(6, 60));
-        cx.request_turn(cx.app.config.page_turn_animation.then_some(if forward {
+        let swipe = cx.app.config.page_turn_animation.then_some(if forward {
             kn_platform::SwipeDir::Left
         } else {
             kn_platform::SwipeDir::Right
-        }));
+        });
+        if self.index == 0 && cx.app.config.chapter_start_flash {
+            cx.request_flash_turn(swipe);
+        } else {
+            cx.request_turn(swipe);
+        }
         cx.after(Duration::from_secs(3), 1);
     }
     // Cache only content: clock, bookmark ribbon and menu stay live.
@@ -1681,22 +1697,28 @@ impl Page<Kindlia> for ReaderPage {
         })
     }
     fn flash_on_enter(&self) -> bool {
-        // 加载中: 等正文就绪再闪刷 (ChapterResult)
-        !self.loading
+        // 加载中: 等正文就绪再决定是否闪刷 (ChapterResult)
+        !self.loading && self.index == 0 && self.chapter_start_flash
     }
     fn enter(&mut self, cx: &mut Cx<Kindlia>, returning: bool) {
+        self.chapter_start_flash = cx.app.config.chapter_start_flash;
         self.image_page_flash = cx.app.config.image_page_flash;
         crate::sleep::prepare(cx, self.key.clone());
         if self.progress_store.is_none() {
             self.progress_store = Some(cx.app.repo.store.clone());
         }
         if let Some(id) = cx.app.reader_jump.take() {
+            let prev = self.index;
+            let same_chapter = id == self.chapter_id && self.chapter.is_some();
             self.change_chapter(cx, id);
             self.target = cx.app.reader_anchor.take();
             self.target_seen = false;
             if self.done {
                 if let Some((path, offset)) = self.target.take() {
                     self.index = kn_text::page_for_path(&self.pages, &path, Some(offset as i64), 0);
+                    if same_chapter && self.index != prev && self.index == 0 && self.chapter_start_flash {
+                        cx.request_redraw(RefreshHint::Flash);
+                    }
                 }
             }
         } else if self.chapter.is_none() && !self.loading {
@@ -1756,6 +1778,7 @@ impl Page<Kindlia> for ReaderPage {
     }
     fn render(&mut self, cx: &mut Cx<Kindlia>, frame: &mut Bitmap) {
         self.drawn_images = None;
+        self.chapter_start_flash = cx.app.config.chapter_start_flash;
         self.image_page_flash = cx.app.config.image_page_flash;
         self.ensure_layout(cx);
         if self.font_loading.is_some() {
@@ -1949,8 +1972,8 @@ impl Page<Kindlia> for ReaderPage {
                 }
                 None => self.done = true,
             }
-            if first && !self.pages.is_empty() && std::env::var_os("KN_DEBUG").is_some() {
-                eprintln!(
+            if first && !self.pages.is_empty() {
+                log::debug!(
                     "[reader-load] first-page elapsed {:.1} ms, pagination {:.1} ms",
                     self.load_started
                         .map(|t| t.elapsed().as_secs_f64() * 1000.0)
@@ -1979,8 +2002,10 @@ impl Page<Kindlia> for ReaderPage {
                 self.paginator = None;
             }
             if first || resolved || self.done {
-                cx.request_redraw(if first {
+                cx.request_redraw(if first && self.index == 0 && cx.app.config.chapter_start_flash {
                     RefreshHint::Flash
+                } else if first {
+                    RefreshHint::Turn
                 } else {
                     RefreshHint::Ui
                 });
@@ -2118,12 +2143,17 @@ impl Page<Kindlia> for ReaderPage {
                 {
                     self.target = None;
                     self.paginate_all(cx);
+                    let prev = self.index;
                     let ratio = (g.end.0 - self.track.x).clamp(0, self.track.w as i32) as f32
                         / self.track.w.max(1) as f32;
                     self.index =
                         ((self.pages.len().saturating_sub(1)) as f32 * ratio).round() as usize;
                     cx.after(Duration::from_secs(3), 1);
-                    cx.request_redraw(RefreshHint::Ui);
+                    if self.index != prev && self.index == 0 && cx.app.config.chapter_start_flash {
+                        cx.request_redraw(RefreshHint::Flash);
+                    } else {
+                        cx.request_redraw(RefreshHint::Ui);
+                    }
                     return Transition::None;
                 }
             }
@@ -2431,14 +2461,15 @@ impl Page<Kindlia> for ReaderPage {
                         self.notice = loaded.notice.unwrap_or_default();
                         let rebuild_started = std::time::Instant::now();
                         self.rebuild(cx);
-                        if std::env::var_os("KN_DEBUG").is_some() {
-                            eprintln!("[reader-load] prepared elapsed {:.1} ms, UI rebuild {:.1} ms, blocks {}",
-                                self.load_started.map(|t| t.elapsed().as_secs_f64()*1000.0).unwrap_or(0.0),
-                                rebuild_started.elapsed().as_secs_f64()*1000.0, self.blocks.len());
-                        }
+                        log::debug!("[reader-load] prepared elapsed {:.1} ms, UI rebuild {:.1} ms, blocks {}",
+                            self.load_started.map(|t| t.elapsed().as_secs_f64()*1000.0).unwrap_or(0.0),
+                            rebuild_started.elapsed().as_secs_f64()*1000.0, self.blocks.len());
                         self.prefetch(cx);
-                        // 进入阅读器/换章: 正文第一屏闪刷，清掉上一页面与 "正在打开章节…" 的残影。
-                        cx.request_redraw(RefreshHint::Flash);
+                        if self.index == 0 && cx.app.config.chapter_start_flash {
+                            cx.request_redraw(RefreshHint::Flash);
+                        } else {
+                            cx.request_redraw(RefreshHint::Turn);
+                        }
                         return;
                     }
                     Err(e) => {
@@ -2477,7 +2508,7 @@ impl Page<Kindlia> for ReaderPage {
                     match result.2 {
                         Ok(bitmap) => ImageSlot::Ready(bitmap),
                         Err(e) => {
-                            eprintln!("[image] {e}");
+                            log::warn!("[image] {e}");
                             ImageSlot::Failed(std::time::Instant::now())
                         }
                     },

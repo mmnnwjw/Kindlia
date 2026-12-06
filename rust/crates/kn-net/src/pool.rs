@@ -26,9 +26,7 @@ pub(crate) fn clear() {
     }
 }
 fn debug(message: &str) {
-    if std::env::var_os("KN_DEBUG").is_some() {
-        eprintln!("[http-pool] {message}");
-    }
+    log::debug!("[http-pool] {message}");
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -159,7 +157,7 @@ pub(crate) fn request(
                     if !was_reused || matches!(&error, NetError::Timeout) {
                         if let Ok(peer) = reader.get_ref().peer_addr() {
                             crate::dns::failed(&url.host, peer.ip());
-                            eprintln!("[net] {} ({peer}) HTTP: {error}", url.host);
+                            log::warn!("[net] {} ({peer}) HTTP: {error}", url.host);
                         }
                     }
                 }

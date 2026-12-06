@@ -24,7 +24,7 @@ font_paths = []
 # 显示 / 阅读增强
 page_turn_animation = true # 仅支持原生动画的设备生效
 swipe_steps = 12 # 动画阶数 6..60
-full_refresh_every = 6 # 清理间隔，2..12 屏，重启后生效
+full_refresh_every = 6 # 清理间隔，0..30 屏（0 为关闭），即时生效
 prefetch_chapters = false # 相邻网络章节预加载到缓存
 original_size = 85 # 参考日语字号相对正文百分比，60..120
 original_gray = 80 # 0 最深，200 最浅
@@ -36,10 +36,12 @@ gateway_key = "" # 与 Worker secret GATEWAY_TOKEN 一致，勿分享
 
 # 与 KinNovel 对齐的显示与阅读项
 ui_refresh_mode = "smooth" # smooth 流畅 / classic 经典
-page_flash = false # 每次翻页全屏刷新，重启生效
-image_page_flash = false # 载入含插图页时全刷，默认关闭
+page_flash = false # 每次翻页全屏刷新，即时生效
+chapter_start_flash = true # 进入每章第一页时全屏刷新
+image_page_flash = false # 进入或退出插图页时全屏刷新，默认关闭
 landscape_side = "left" # left / right
 sleep_cover = false # 休眠显示当前书封面，重启生效
+sleep_cover_style = "classic" # classic 经典 / image 仅封面图片
 operation_tips = true
 ignore_japanese = false # Web 列表隐藏无译文章节的书籍
 ignore_ai = false # Web 列表隐藏只有 GPT/Sakura 译文的书籍

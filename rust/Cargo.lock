@@ -429,7 +429,7 @@ checksum = "00810f1d8b74be64b13dbf3db89ac67740615d6c891f0e7b6179326533011a07"
 
 [[package]]
 name = "kindlia-app"
-version = "1.3.0"
+version = "1.3.1"
 dependencies = [
  "kn-net",
  "kn-platform",
@@ -437,6 +437,7 @@ dependencies = [
  "kn-text",
  "kn-ui",
  "libc",
+ "log",
  "ring",
  "roxmltree",
  "serde",
@@ -450,32 +451,35 @@ dependencies = [
 
 [[package]]
 name = "kn-ime"
-version = "1.3.0"
+version = "1.3.1"
 dependencies = [
  "brotli-decompressor",
+ "log",
 ]
 
 [[package]]
 name = "kn-net"
-version = "1.3.0"
+version = "1.3.1"
 dependencies = [
  "flate2",
+ "log",
  "rustls",
  "webpki-roots 0.26.11",
 ]
 
 [[package]]
 name = "kn-platform"
-version = "1.3.0"
+version = "1.3.1"
 dependencies = [
  "cc",
  "kn-render",
  "libc",
+ "log",
 ]
 
 [[package]]
 name = "kn-render"
-version = "1.3.0"
+version = "1.3.1"
 dependencies = [
  "cc",
  "image-webp",
@@ -489,7 +493,7 @@ dependencies = [
 
 [[package]]
 name = "kn-text"
-version = "1.3.0"
+version = "1.3.1"
 dependencies = [
  "html5ever",
  "kn-render",
@@ -501,12 +505,13 @@ dependencies = [
 
 [[package]]
 name = "kn-ui"
-version = "1.3.0"
+version = "1.3.1"
 dependencies = [
  "kn-ime",
  "kn-platform",
  "kn-render",
  "libc",
+ "log",
 ]
 
 [[package]]

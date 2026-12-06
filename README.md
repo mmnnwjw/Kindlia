@@ -4,7 +4,7 @@
 
 Novelia（轻小说机翻机器人）的纯 Rust Kindle 墨水屏原生阅读客户端，底层复用自 [KinNovel](https://github.com/mmnnwjw/KinNovel)。
 
-[![Version](https://img.shields.io/badge/version-1.3.0-blue.svg)](https://github.com/mmnnwjw/Kindlia/releases)
+[![Version](https://img.shields.io/badge/version-1.3.1-blue.svg)](https://github.com/mmnnwjw/Kindlia/releases)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Kindle%20%2B%20KUAL-informational)]()
 [![Rust](https://img.shields.io/badge/rust-2021%20edition-lightgrey.svg)]()
@@ -26,7 +26,7 @@ Novelia（轻小说机翻机器人）的纯 Rust Kindle 墨水屏原生阅读客
 
 前置要求：已越狱的 Kindle 设备，并已安装 **[KUAL](https://www.mobileread.com/forums/showthread.php?t=203326)**。
 
-1. 从 [Releases 页面](https://github.com/mmnnwjw/Kindlia/releases) 下载最新压缩包（如 `kindlia-1.3.0.zip`）。
+1. 从 [Releases 页面](https://github.com/mmnnwjw/Kindlia/releases) 下载最新压缩包（如 `kindlia-1.3.1.zip`）。
 2. 连接 Kindle 至电脑，解压并将 `kindlia` 目录完整拷贝到 **`/mnt/us/extensions/`**：
    ```text
    /mnt/us/extensions/kindlia/
@@ -91,7 +91,7 @@ cd rust
 .\build.ps1 host-test   # 宿主机单元测试
 .\build.ps1 kindle      # 交叉编译 Kindle ARMv7 musl 目标
 cd ..
-python tools/package_release.py   # 生成 dist/kindlia-1.3.0.zip
+python tools/package_release.py   # 生成 dist/kindlia-1.3.1.zip
 ```
 
 *(Linux / macOS / Git Bash 下对应使用 `rust/build.sh`)*

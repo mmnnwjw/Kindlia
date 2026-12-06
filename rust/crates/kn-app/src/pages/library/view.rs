@@ -747,6 +747,14 @@ impl LibraryPage {
         }
         if let Some((tip, when)) = self.active_tip() {
             super::tips::show(cx, frame, tip, when);
+            if tip.key == "shelf" {
+                super::tips::show(
+                    cx,
+                    frame,
+                    &super::tips::SHORTCUTS,
+                    self.picker.is_none() && !self.loading,
+                );
+            }
         }
     }
 

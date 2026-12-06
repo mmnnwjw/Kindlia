@@ -31,12 +31,10 @@ impl Writer {
                             Ok(())
                         })();
                         if let Err(e) = result {
-                            eprintln!("[progress-save] {e}");
+                            log::warn!("[progress-save] {e}");
                             *errors.lock().unwrap_or_else(|e| e.into_inner()) = Some(e);
                         }
-                        if std::env::var_os("KN_DEBUG").is_some() {
-                            eprintln!("[progress-save] worker {:.1} ms", at.elapsed().as_secs_f64()*1000.0);
-                        }
+                        log::debug!("[progress-save] worker {:.1} ms", at.elapsed().as_secs_f64()*1000.0);
                     }
                     Job::Fence(done) => { let _ = done.send(()); }
                 }

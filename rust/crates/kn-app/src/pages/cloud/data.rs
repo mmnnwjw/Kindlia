@@ -93,7 +93,7 @@ pub fn open_volume_with_progress(
             encode(&format!("{volume}.epub"))
         )
     };
-    eprintln!("[wenku] download novel={novel} volume={volume} human={human}");
+    log::info!("[wenku] download novel={novel} volume={volume} human={human}");
     let mut attempt = 0;
     let bytes = loop {
         let bytes = repo
@@ -103,11 +103,11 @@ pub fn open_volume_with_progress(
                 true
             })
             .map_err(|e| {
-                eprintln!("[wenku] download failed: {e}");
+                log::warn!("[wenku] download failed: {e}");
                 format!("文库下载：{e}")
             })?;
         if let Some(error) = crate::epub::incomplete_download(&bytes) {
-            eprintln!(
+            log::warn!(
                 "[wenku] incomplete ZIP ({} bytes), attempt {}: {error}",
                 bytes.len(),
                 attempt + 1
@@ -125,9 +125,9 @@ pub fn open_volume_with_progress(
         break bytes;
     };
     on_progress(DownloadStage::Parsing);
-    eprintln!("[wenku] downloaded {} bytes; parsing EPUB", bytes.len());
+    log::info!("[wenku] downloaded {} bytes; parsing EPUB", bytes.len());
     let key = crate::epub::import(&repo.store, &identity, &bytes, volume).map_err(|e| {
-        eprintln!("[wenku] import failed: {e}");
+        log::warn!("[wenku] import failed: {e}");
         format!("文库解析：{e}")
     })?;
     repo.store.write_cache("epub-source",&key,&json!({"novel":novel,"volume":volume,"human":human,"translation":config.translation,"original":config.show_original,"translated":config.show_translation}))?;
